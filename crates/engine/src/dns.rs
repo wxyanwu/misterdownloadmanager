@@ -849,8 +849,13 @@ mod tests {
     async fn a_listening_address_wins_over_a_dead_one() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        // 192.0.2.1 is TEST-NET-1: never routed (silently dropped or unreachable).
-        let dead: IpAddr = "192.0.2.1".parse().unwrap();
+        // Reserve the other address without listening. This keeps the refused connection
+        // on loopback even on machines that intercept connections to TEST-NET.
+        let dead = IpAddr::V6(std::net::Ipv6Addr::LOCALHOST);
+        let refused =
+            socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::STREAM, None).unwrap();
+        refused.set_only_v6(true).unwrap();
+        refused.bind(&SocketAddr::new(dead, port).into()).unwrap();
         let live: IpAddr = "127.0.0.1".parse().unwrap();
         let started = Instant::now();
         let ips = reachable_first("race.test", vec![dead, live], port, &Route::Any).await;

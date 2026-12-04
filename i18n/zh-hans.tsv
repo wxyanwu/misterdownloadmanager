@@ -7160,6 +7160,7 @@
 #. text in whereis.rs
 #, machine
 	the local network	本地网络
+	the move stopped unexpectedly, try again	移动意外中断，请重试
 #. text in a download's progress window
 #. reason shown on the Rename box when the entered name exceeds the length limit
 #, machine

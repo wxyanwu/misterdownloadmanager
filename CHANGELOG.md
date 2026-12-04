@@ -5,16 +5,6 @@ Each release's notes on GitHub come from its section here (`## [X.Y.Z]`, see
 
 ## [Unreleased]
 
-## [0.5.3] - 2026-12-04
-
-### Changed
-
-- macOS uses the fork's signed release channel. Install this release once to switch from older copies.
-- Reworked the macOS interface, including Connection, Proxy / SOCKS, Torrent Settings, and Scheduler.
-- Completed the Simplified Chinese interface catalog.
-
-These changes come in version 0.6.0.
-
 ### Added
 
 - In the Scheduler’s **Files in the queue** tab, drag one file or a selection to its new place in the running order. The list scrolls when you hold near either end. Choose **Apply** to keep the order ([#1934](https://github.com/anefzaoui/misterdownloadmanager/issues/1934)).
@@ -267,6 +257,12 @@ These changes come in version 0.6.0.
   app's own storage and removed with **Clear browsing data**.
 
 ### Fixed
+
+- Move and Browse perform disk work in the background and keep the macOS window responsive (#2431).
+- Download progress no longer drives extra redraws of the main window (#2497).
+- Slow disks use less download buffering, and write waits no longer trigger unnecessary reconnects (#2472, #2503).
+- MediaFire links use their file names and respect the API response limit (#2427).
+- Expired browser form downloads can recover at the final browser URL with a GET (#2505).
 
 - **The browser add-on's button over sound players a page draws itself** ([#2324](https://github.com/anefzaoui/misterdownloadmanager/issues/2324)): a page that plays a sound from its own waveform and buttons and keeps its `<audio>` out of sight showed no button. The button now shows over that player and downloads the sound's file, as it already did over a browser's own sound player: the file the `<audio>` plays (Freesound's), or, when the page fetched the sound itself and plays it from memory (a player behind a sign-in may), the sound the tab loaded for it.
 - **macOS dates and times follow the system region** ([#2154](https://github.com/anefzaoui/misterdownloadmanager/issues/2154)): **Options → Regional** uses the Mac’s date order, clock format and first day of the week when set to follow the system.
@@ -762,6 +758,13 @@ These changes come in version 0.6.0.
 - Left click on the tray icon now toggles the main window: hidden or minimized shows it again, in front hides it to the tray, and behind other windows brings it forward (it only ever showed it, so clicking while the window was visible did nothing). On Windows it goes by what covers the window, so it works with the icon under the taskbar's ^ too.
 - A download started in the browser (a video's download button, a link, a magnet or .torrent) now opens only its dialog when the main window is hidden or minimized, instead of always bringing the full window up.
 
+## [0.5.3] - 2026-12-04
+
+### Changed
+
+- macOS uses the fork's signed release channel. Install this release once to switch from older copies.
+- Reworked the macOS interface, including Connection, Proxy / SOCKS, Torrent Settings, and Scheduler.
+- Completed the Simplified Chinese interface catalog.
 
 ## [0.5.2] - 2026-11-09
 
