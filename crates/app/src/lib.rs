@@ -741,6 +741,10 @@ fn app() -> eframe::Result {
             loaded,
             start,
         )));
+        #[cfg(target_os = "macos")]
+        if !phone {
+            app::mac_menu::install(&app, &cc.egui_ctx);
+        }
         // MDM started itself again after its graphics device was lost (renderer.rs
         // `start_again`, #2278): the downloads the last copy ran go on.
         // Shared as running until the first tick starts them: a copy that ends before then

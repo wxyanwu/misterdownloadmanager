@@ -1247,6 +1247,9 @@ enum Popup {
 }
 
 // The main window in a phone's layout (Android).
+#[cfg(target_os = "macos")]
+#[path = "mac_menu.rs"]
+pub(crate) mod mac_menu;
 #[path = "phone.rs"]
 pub(crate) mod phone;
 #[path = "phonedl.rs"]
@@ -1439,7 +1442,13 @@ fn preview_key_free() -> bool {
 /// Where Tab (Shift+Tab: `back`) takes the keys from `from` (`None`: nothing had them, after a
 /// click on the toolbar or the strip), round; the tree and the preview pane left out while they
 /// are hidden.
-fn tab_to(from: Option<Pane>, tree_shown: bool, preview_shown: bool, back: bool) -> Pane {
+fn tab_to(
+    from: Option<Pane>,
+    tree_shown: bool,
+    preview_shown: bool,
+    bar_shown: bool,
+    back: bool,
+) -> Pane {
     let order: Vec<Pane> = [
         Pane::Toolbar,
         Pane::Tree,
@@ -1451,6 +1460,7 @@ fn tab_to(from: Option<Pane>, tree_shown: bool, preview_shown: bool, back: bool)
     .filter(|p| match p {
         Pane::Tree => tree_shown,
         Pane::Preview => preview_shown,
+        Pane::Bar => bar_shown,
         _ => true,
     })
     .collect();
@@ -2535,7 +2545,11 @@ impl App {
                 i.category = Category::General;
             }
         }
-        let mut list = list::ListState::default();
+        let mut list = if loaded.columns.is_none() && crate::theme::current().id == "macos" {
+            list::ListState::desktop_default(true)
+        } else {
+            list::ListState::default()
+        };
         if let Some(cols) = loaded.columns {
             list.apply(cols);
         }
@@ -4524,6 +4538,7 @@ impl App {
                 let (tab, category) = tab.split_once(':').unwrap_or((tab, ""));
                 let page = match tab {
                     "types" => 1,
+                    "browsers" if chrome::mac_layout(ctx) => crate::options::MAC_BROWSERS_PAGE,
                     "saveto" => 2,
                     "downloads" => 3,
                     "connection" | "siterules" | "siterule" => 4,
@@ -11230,7 +11245,7 @@ impl App {
             }
             Cmd::Arrange(col) => self.list.sort = col.map(|c| (c, true)),
             Cmd::ClearFilters => self.list.filters = vec![None; list::COLS],
-            Cmd::ResetColumns => self.list.reset_columns(),
+            Cmd::ResetColumns => self.list.reset_columns(chrome::mac_layout(ctx)),
             Cmd::ShowAll => self.view = View::All,
             Cmd::SelectAll => {
                 let ids = self.shown_ids();
@@ -13064,7 +13079,8 @@ impl App {
     ) -> f32 {
         use crate::preview::{self, Shows, Summary};
         let ctx = ui.ctx().clone();
-        let top = o.y + chrome::MENU_H + chrome::pane_top();
+        let top =
+            o.y + chrome::content_top(&ctx) + if chrome::mac_layout(&ctx) { 7.0 } else { 0.0 };
         let bottom = o.y + h - STRIP_H - 5.0;
         let right = o.x + w - 7.0;
         // As wide as it was left, the list keeping room of its own (a narrow window: the pane
@@ -13252,6 +13268,7 @@ impl App {
             return self.paint_phone(ui);
         }
         let ctx = ui.ctx().clone();
+        let mac = chrome::mac_layout(&ctx);
         let full = ui.max_rect();
         // The client area, laid out from the right in a right-to-left interface (winui).
         let _surface = winui::Surface::enter(full.min.x, full.max.x);
@@ -13347,7 +13364,7 @@ impl App {
                 self.open_menu = None;
                 self.alt_alone = false;
             }
-        } else if self.popup.is_none() && !typing {
+        } else if !mac && self.popup.is_none() && !typing {
             let mut open = None;
             if cfg!(target_os = "macos") {
                 if ctrl_f2 {
@@ -13394,7 +13411,8 @@ impl App {
         // (egui's focus is not in the bar: its parts keep their keys themselves, as the toolbar
         // and the list do), Down opens the title the keys are on, as Windows' bars do. Nothing
         // else is focused to take them (the same `free` the pane cycle reads, below).
-        if self.bar_keys
+        if !mac
+            && self.bar_keys
             && self.popup.is_none()
             && self.open_menu.is_none()
             && ctx.memory(|m| m.focused().is_none())
@@ -13428,7 +13446,7 @@ impl App {
         }
 
         // Menu bar and its popups: which menu is open is chrome::menubar_next's to say.
-        if let Some(event) = chrome::menu_bar(ui, o, w, self.open_menu) {
+        if !mac && let Some(event) = chrome::menu_bar(ui, o, w, self.open_menu) {
             if event == chrome::MenuBarEvent::Keys {
                 self.give_keys(Pane::Bar);
             }
@@ -13438,7 +13456,9 @@ impl App {
         // second turn): on X11 the bar's menus share one window (chrome::popup), and a pass
         // without a menu closed it, a new window opening for the next (#277).
         for _ in 0..2 {
-            let Some(i) = self.open_menu else { break };
+            let Some(i) = self.open_menu.filter(|_| !mac) else {
+                break;
+            };
             let x = chrome::menus(ui.painter())[i].1;
             let entries = self.menu_entries(i);
             // Under the item's leading edge (the menu's top-right in RTL).
@@ -13517,7 +13537,13 @@ impl App {
                 } else {
                     None
                 };
-                let pane = tab_to(from, self.show_categories, self.settings.preview_pane, back);
+                let pane = tab_to(
+                    from,
+                    self.show_categories,
+                    self.settings.preview_pane,
+                    !mac,
+                    back,
+                );
                 self.give_keys(pane);
                 crate::chrome::show_cues(&ctx);
             }
@@ -13572,23 +13598,74 @@ impl App {
         if winui::rtl() {
             toggle.0 = Icon::PreviewPaneLeft;
         }
-        match chrome::toolbar(ui, o, w, &tb, Some(toggle), tb_keys) {
-            Some(ToolbarEvent::Click(k)) if k == buttons.len() => {
-                chosen = Some((Cmd::TogglePreview, None));
+        if mac {
+            let sidebar_icon = if winui::rtl() {
+                Icon::PreviewPane
+            } else {
+                Icon::PreviewPaneLeft
+            };
+            let tools = [
+                (
+                    sidebar_icon,
+                    "Categories",
+                    true,
+                    Some(self.show_categories),
+                    Cmd::ToggleCategories,
+                ),
+                (Icon::AddUrl, "Add URL", true, None, Cmd::AddUrl),
+                (
+                    Icon::AddTorrent,
+                    "Add Torrent",
+                    true,
+                    None,
+                    Cmd::OpenTorrentFile,
+                ),
+                (Icon::Resume, "Resume", resumable, None, Cmd::Resume),
+                (Icon::Stop, "Stop", running, None, Cmd::Stop),
+                (Icon::Delete, "Delete", deletable, None, Cmd::Remove),
+                (Icon::Find, "Find", true, None, Cmd::Find),
+                (
+                    toggle.0,
+                    "Preview",
+                    true,
+                    Some(toggle.2),
+                    Cmd::TogglePreview,
+                ),
+            ];
+            let buttons: Vec<_> = tools
+                .iter()
+                .map(|&(i, l, e, on, _)| (i, l, e, on))
+                .collect();
+            match chrome::mac_toolbar(ui, o, w, &buttons, tb_keys) {
+                Some(ToolbarEvent::Click(k)) => chosen = Some((tools[k].4, None)),
+                Some(ToolbarEvent::Drop(_, at)) => {
+                    self.open_popup_asked(Popup::TorrentDrop, at, &ctx)
+                }
+                Some(ToolbarEvent::Keys(k)) => {
+                    self.give_keys(Pane::Toolbar);
+                    self.toolbar_at = k;
+                }
+                None => {}
             }
-            Some(ToolbarEvent::Click(k)) => chosen = Some((buttons[k].3, None)),
-            Some(ToolbarEvent::Drop(k, at)) => {
-                let kind = match buttons[k].0 {
-                    Icon::AddTorrent => Popup::TorrentDrop,
-                    icon => Popup::QueueDrop(matches!(icon, Icon::StartQueue)),
-                };
-                self.open_popup_asked(kind, at, &ctx);
+        } else {
+            match chrome::toolbar(ui, o, w, &tb, Some(toggle), tb_keys) {
+                Some(ToolbarEvent::Click(k)) if k == buttons.len() => {
+                    chosen = Some((Cmd::TogglePreview, None));
+                }
+                Some(ToolbarEvent::Click(k)) => chosen = Some((buttons[k].3, None)),
+                Some(ToolbarEvent::Drop(k, at)) => {
+                    let kind = match buttons[k].0 {
+                        Icon::AddTorrent => Popup::TorrentDrop,
+                        icon => Popup::QueueDrop(matches!(icon, Icon::StartQueue)),
+                    };
+                    self.open_popup_asked(kind, at, &ctx);
+                }
+                Some(ToolbarEvent::Keys(k)) => {
+                    self.give_keys(Pane::Toolbar);
+                    self.toolbar_at = k;
+                }
+                None => {}
             }
-            Some(ToolbarEvent::Keys(k)) => {
-                self.give_keys(Pane::Toolbar);
-                self.toolbar_at = k;
-            }
-            None => {}
         }
 
         // Categories pane.
@@ -13596,11 +13673,12 @@ impl App {
             let rows = self.tree_rows();
             let tree: Vec<TreeRow<'_>> = rows.iter().map(|(r, ..)| r.clone()).collect();
             // The splitter: the 4 px gap between the pane and the list, dragged sideways.
-            let max_w = (w * 0.6).max(100.0);
-            let cat_w = (self.settings.categories_width as f32).clamp(100.0, max_w);
+            let min_w: f32 = if mac { 176.0 } else { 100.0 };
+            let max_w = (w * if mac { 0.45 } else { 0.6 }).max(min_w);
+            let cat_w = (self.settings.categories_width as f32).clamp(min_w, max_w);
             let right = o.x + 6.0 + cat_w;
             let split = winui::rect(egui::Rect::from_min_max(
-                pos2(right, o.y + chrome::MENU_H + chrome::pane_top()),
+                pos2(right, o.y + chrome::content_top(&ctx)),
                 pos2(right + 4.0, o.y + h - STRIP_H - 5.0),
             ));
             let sr = ui.interact(
@@ -13618,7 +13696,7 @@ impl App {
                 // edge: the right in RTL).
                 let nw = (winui::mx(p.x) - o.x - 6.0 - 2.0)
                     .round()
-                    .clamp(100.0, max_w);
+                    .clamp(min_w, max_w);
                 self.settings.categories_width = nw as u32;
             }
             if sr.drag_stopped() {
@@ -13718,7 +13796,10 @@ impl App {
             w - 7.0
         };
         let outer = egui::Rect::from_min_max(
-            pos2(o.x + list_left, o.y + chrome::MENU_H + chrome::pane_top()),
+            pos2(
+                o.x + list_left,
+                o.y + chrome::content_top(&ctx) + if mac { 7.0 } else { 0.0 },
+            ),
             pos2(o.x + list_right, o.y + h - STRIP_H - 4.0),
         );
         self.list.menu_open = self.popup.is_some() || self.open_menu.is_some();
@@ -13854,7 +13935,7 @@ impl App {
             });
             // Ctrl+M as IDM; F2 as renaming in Explorer.
             if ctx.input_mut(|i| {
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::M)
+                (!mac && i.consume_key(egui::Modifiers::COMMAND, egui::Key::M))
                     || i.consume_key(egui::Modifiers::NONE, egui::Key::F2)
             }) {
                 chosen = Some((Cmd::MoveRename, None));
@@ -15932,7 +16013,7 @@ impl App {
                 Outcome::Done((order, visible, reset)) => {
                     self.columns_dialog = None;
                     if reset {
-                        self.list.reset_columns();
+                        self.list.reset_columns(chrome::mac_layout(ctx));
                     }
                     self.list.set_columns(order, visible);
                 }
@@ -16837,7 +16918,16 @@ impl eframe::App for App {
         crate::renderer::present_unpaced(frame);
         // MDM's own work: not counted as the graphics API's time to its first frame (#280).
         crate::renderer::own_work_begin();
+        #[cfg(target_os = "macos")]
+        if chrome::mac_layout(ctx) {
+            for cmd in mac_menu::take_commands() {
+                self.close_menus(ctx);
+                self.run(cmd, None, ctx);
+            }
+        }
         self.tick(ctx);
+        #[cfg(target_os = "macos")]
+        mac_menu::sync_language();
         // The windows asked to the front that show now (dialogs::focus).
         #[cfg(windows)]
         crate::dialogs::focus_pending(ctx);
@@ -20270,7 +20360,7 @@ mod pane_tests {
             let mut at = from;
             let mut seen = Vec::new();
             for _ in 0..4 {
-                let to = tab_to(at, shown, false, back);
+                let to = tab_to(at, shown, false, true, back);
                 seen.push(to);
                 at = Some(to);
             }
@@ -20280,27 +20370,29 @@ mod pane_tests {
         assert_eq!(round(Some(List), true, true), [Tree, Toolbar, Bar, List]);
         assert_eq!(round(Some(List), false, false), [Bar, Toolbar, List, Bar]);
         // The tree had the keys as it was hidden: on to the toolbar.
-        assert_eq!(tab_to(Some(Tree), false, false, false), Toolbar);
-        assert_eq!(tab_to(None, true, false, false), Toolbar);
-        assert_eq!(tab_to(None, true, false, true), Bar);
+        assert_eq!(tab_to(Some(Tree), false, false, true, false), Toolbar);
+        assert_eq!(tab_to(None, true, false, true, false), Toolbar);
+        assert_eq!(tab_to(None, true, false, true, true), Bar);
         // The bar is one step from the list either way: Tab from the list reaches the menus, and
         // Shift+Tab from the toolbar comes back to them.
-        assert_eq!(tab_to(Some(List), true, false, false), Bar);
-        assert_eq!(tab_to(Some(Toolbar), true, false, true), Bar);
-        assert_eq!(tab_to(Some(Bar), true, false, false), Toolbar);
-        assert_eq!(tab_to(Some(Bar), true, false, true), List);
+        assert_eq!(tab_to(Some(List), true, false, true, false), Bar);
+        assert_eq!(tab_to(Some(Toolbar), true, false, true, true), Bar);
+        assert_eq!(tab_to(Some(Bar), true, false, true, false), Toolbar);
+        assert_eq!(tab_to(Some(Bar), true, false, true, true), List);
     }
 
     /// #1368: the preview pane, while it shows, comes after the list (Shift+Tab: before the bar).
     #[test]
     fn tab_reaches_the_preview_pane_after_the_list() {
         use Pane::*;
-        assert_eq!(tab_to(Some(List), true, true, false), Preview);
-        assert_eq!(tab_to(Some(Preview), true, true, false), Bar);
-        assert_eq!(tab_to(Some(Bar), true, true, true), Preview);
-        assert_eq!(tab_to(Some(Preview), false, true, true), List);
+        assert_eq!(tab_to(Some(List), true, true, true, false), Preview);
+        assert_eq!(tab_to(Some(Preview), true, true, true, false), Bar);
+        assert_eq!(tab_to(Some(Bar), true, true, true, true), Preview);
+        assert_eq!(tab_to(Some(Preview), false, true, true, true), List);
         // Hidden with the keys: on to the toolbar, as the tree.
-        assert_eq!(tab_to(Some(Preview), true, false, false), Toolbar);
+        assert_eq!(tab_to(Some(Preview), true, false, true, false), Toolbar);
+        assert_eq!(tab_to(Some(List), true, false, false, false), Toolbar);
+        assert_eq!(tab_to(Some(Toolbar), true, false, false, true), List);
     }
 }
 

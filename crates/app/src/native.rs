@@ -91,7 +91,8 @@ fn system_says(ctx: &egui::Context) -> System {
         System {
             accent: crate::unix::mac_accent().map(Accent::from_color),
             high_contrast: None,
-            more_contrast: false,
+            more_contrast: objc2_app_kit::NSWorkspace::sharedWorkspace()
+                .accessibilityDisplayShouldIncreaseContrast(),
         }
     }
     // Android: no accent colour or contrast setting read from the system yet.
@@ -164,6 +165,73 @@ pub fn theme(sys: &System) -> Theme {
         with_accent(&mut t.light, a.base, false);
         with_accent(&mut t.dark, a.light[1], true);
     }
+    t
+}
+
+#[cfg(target_os = "macos")]
+pub fn mac_theme(sys: &System) -> Theme {
+    use crate::derive::{Seeds, derive, mix, readable};
+    use crate::palette::{FieldFocus, FocusLook, IconStyle};
+
+    let rgb = Color32::from_rgb;
+    let gray = Color32::from_gray;
+    let accent = sys.accent.map_or(rgb(0, 122, 255), |a| a.base);
+    let palette = |dark| {
+        let (window, surface, sidebar, text, muted) = if dark {
+            (gray(36), gray(29), rgb(42, 43, 46), gray(242), gray(173))
+        } else {
+            (
+                gray(246),
+                Color32::WHITE,
+                rgb(236, 238, 241),
+                gray(28),
+                gray(91),
+            )
+        };
+        let accent = readable(accent, sidebar, 4.5);
+        let mut p = derive(&Seeds {
+            background: window,
+            surface,
+            header: window,
+            text,
+            accent,
+            selection: Some(readable(accent, Color32::WHITE, 4.5)),
+            error: rgb(209, 54, 61),
+            warning: rgb(180, 108, 12),
+            success: rgb(37, 137, 76),
+        });
+        p.muted = muted;
+        p.tree = sidebar;
+        p.tree_chevrons = true;
+        p.toolbar_hot = mix(window, text, 0.1);
+        p.toolbar_pressed = mix(window, text, 0.16);
+        p.list_frame = surface;
+        p.list_grid = mix(surface, text, 0.06);
+        p.scroll_track = Color32::TRANSPARENT;
+        p.scroll_corner = Color32::TRANSPARENT;
+        p.selection_inactive = mix(surface, text, 0.13);
+        p.toolbar_text_disabled = readable(mix(text, window, 0.56), window, 2.5);
+        if sys.more_contrast {
+            crate::derive::strengthen(&mut p);
+        }
+        p
+    };
+    let mut t = CLASSIC.clone();
+    t.id = "macos".into();
+    t.name = "macOS".into();
+    t.light = palette(false);
+    t.dark = palette(true);
+    t.icons = IconStyle::Mono;
+    t.controls.field_focus = FieldFocus::Ring;
+    t.controls.focus = FocusLook::Ring;
+    t.metrics.list_row = 28.0;
+    t.metrics.list_header = 30.0;
+    t.metrics.font_ui = 13.0;
+    t.metrics.font_body = 13.0;
+    t.metrics.control_radius = 6.0;
+    t.metrics.widget_radius = 7.0;
+    t.metrics.part_radius = 7.0;
+    t.metrics.popup_radius = 9.0;
     t
 }
 
@@ -252,6 +320,29 @@ fn contrast_ok(c: Color32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn mac_theme_keeps_transfer_text_readable_in_both_appearances() {
+        use crate::derive::contrast;
+        for accent in [
+            None,
+            Some(Accent::from_color(Color32::from_rgb(255, 204, 0))),
+        ] {
+            let t = mac_theme(&System {
+                accent,
+                ..System::default()
+            });
+            for p in [&t.light, &t.dark] {
+                assert!(contrast(p.text, p.list) >= 4.5);
+                assert!(contrast(p.text, p.list_grid) >= 4.5);
+                assert!(contrast(p.muted, p.tree) >= 4.5);
+                assert!(contrast(p.muted, p.header) >= 4.5);
+                assert!(contrast(p.selection_text, p.selection) >= 4.5);
+                assert!(contrast(p.progress_bar, p.meter_track) >= 3.0);
+            }
+        }
+    }
 
     #[test]
     fn windows_accent_palette_bytes() {

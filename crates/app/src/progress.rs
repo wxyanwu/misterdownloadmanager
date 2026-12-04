@@ -579,7 +579,12 @@ impl Progress {
         };
         // Windows: the title bar is ours (#63), drawn in the client above IDM's layout, so the
         // hide button sits in it, left of Minimize, as in IDM. Elsewhere the system draws it.
-        let client = [body[0], body[1] + TITLE_H];
+        let inset = if crate::chrome::mac_layout(ctx) {
+            10.0
+        } else {
+            0.0
+        };
+        let client = [body[0] + 2.0 * inset, body[1] + 2.0 * inset + TITLE_H];
         // As large as the screen allows at the interface size (#262): the rest scrolls.
         let shown = crate::dialogs::shown_size(ctx, client);
         let vid = ViewportId::from_hash_of(("progress", self.id));
@@ -655,8 +660,10 @@ impl Progress {
                         let _surface = winui::Surface::enter(o.x, o.x + shown[0]);
                         let caption = draw_caption(ui, o, shown[0], &title_now, &buttons, hwnd);
                         // The layout under the title bar, scrolled when the window is smaller.
-                        let below =
-                            egui::Rect::from_min_max(o + vec2(0.0, TITLE_H), ui.max_rect().max);
+                        let below = egui::Rect::from_min_max(
+                            o + vec2(inset, TITLE_H + inset),
+                            ui.max_rect().max - vec2(inset, inset),
+                        );
                         let mut rest = ui.new_child(egui::UiBuilder::new().max_rect(below));
                         let action = crate::dialogs::scroll(&mut rest, key, body, |ui, o| {
                             let _surface = winui::Surface::enter(o.x, o.x + body[0]);
@@ -847,7 +854,9 @@ impl Progress {
         // The progress bar: IDM's green on the shared, themed track. After the last byte, while
         // the file is checked or a video joined (#736), it starts again in the accent colour and
         // shows how far that is.
-        let bar = r(lower, 17.0, 180.0, 513.0, 16.0);
+        let mac = crate::chrome::mac_layout(ui.ctx());
+        let footer = if mac { (204.0, 28.0) } else { (206.0, 22.0) };
+        let bar = r(lower, 17.0, 180.0, 513.0, if mac { 12.0 } else { 16.0 });
         let finishing = finishing_fraction(snap);
         match finishing {
             Some(f) => winui::meter_in(&p, bar, f as f32, crate::theme::colors().accent),
@@ -913,7 +922,7 @@ impl Progress {
         if let Some(open_at) = open_at
             && winui::button(
                 ui,
-                r(lower, open_at.0, 206.0, open_at.1, 22.0),
+                r(lower, open_at.0, footer.0, open_at.1, footer.1),
                 open_label,
                 // The way on: the default, unless another tab's Show details is.
                 if other_tab {
@@ -930,7 +939,7 @@ impl Progress {
         }
         if winui::button(
             ui,
-            r(lower, details_at.0, 206.0, details_at.1, 22.0),
+            r(lower, details_at.0, footer.0, details_at.1, footer.1),
             details_label,
             kind,
             false,
@@ -944,7 +953,7 @@ impl Progress {
         let (label, pkind) = pause_button(item.status, live, endless);
         if winui::button(
             ui,
-            r(lower, pause_at.0, 206.0, pause_at.1, 22.0),
+            r(lower, pause_at.0, footer.0, pause_at.1, footer.1),
             label,
             pkind,
             false,
@@ -956,7 +965,7 @@ impl Progress {
         }
         if winui::button(
             ui,
-            r(lower, cancel_at.0, 206.0, cancel_at.1, 22.0),
+            r(lower, cancel_at.0, footer.0, cancel_at.1, footer.1),
             "Cancel",
             ButtonKind::Normal,
             false,

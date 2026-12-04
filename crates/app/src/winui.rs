@@ -4640,6 +4640,14 @@ fn button_face(
     kind: ButtonKind,
     default_focus: bool,
 ) -> Response {
+    let mac = crate::chrome::mac_layout(ui.ctx());
+    let mac_label = mac.then(|| crate::chrome::mac_menu_label(label));
+    let accessible_label = mac_label.as_deref().unwrap_or(label);
+    let kind = if mac && kind == ButtonKind::Default && crate::theme::current().id == "macos" {
+        ButtonKind::Accent
+    } else {
+        kind
+    };
     let enabled = kind != ButtonKind::Disabled;
     let sense = if enabled {
         Sense::click()
@@ -4653,13 +4661,7 @@ fn button_face(
         sense,
     );
     pass_focus_on(ui, &resp, enabled);
-    expose(
-        &resp,
-        egui::Role::Button,
-        crate::i18n::t(label),
-        enabled,
-        None,
-    );
+    expose(&resp, egui::Role::Button, accessible_label, enabled, None);
     focus_on_press(&resp);
     // A focused button answers Enter itself (egui clicks it): the dialog's default button,
     // read after it, doesn't run as well.
@@ -4671,9 +4673,15 @@ fn button_face(
     let face = button_colors(kind, state, crate::theme::colors());
     let radius = paint_button(p, rc, kind, state, &face, Shape::Push);
     // "&Start now": the letter after '&' is underlined and Alt+letter presses it.
-    let (shown, mnemonic) = match label.split_once('&') {
-        Some((before, after)) if !after.is_empty() => (format!("{before}{after}"), Some(before)),
-        _ => (label.to_owned(), None),
+    let (shown, mnemonic) = if let Some(label) = mac_label {
+        (label, None)
+    } else {
+        match label.split_once('&') {
+            Some((before, after)) if !after.is_empty() => {
+                (format!("{before}{after}"), Some(before))
+            }
+            _ => (label.to_owned(), None),
+        }
     };
     // A translation wider than the button ends in "..." and shows whole on hover (UI rule).
     let (shown, cut) = fit_label(p, &shown, rc);

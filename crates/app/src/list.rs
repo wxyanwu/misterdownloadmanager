@@ -307,6 +307,21 @@ pub struct Layout {
 }
 
 impl ListState {
+    /// A new Mac list starts with the columns needed to monitor a transfer. A saved list
+    /// supplies its own column order, widths and visibility.
+    pub fn desktop_default(mac: bool) -> Self {
+        let mut state = Self::default();
+        if !mac {
+            return state;
+        }
+        const PRIMARY: [usize; 5] = [0, STATUS, 2, RATE, 4];
+        state.order.retain(|c| !PRIMARY.contains(c));
+        state.order.splice(..0, PRIMARY);
+        state.visible = std::array::from_fn(|c| PRIMARY.contains(&c));
+        state.widths[0] = 170.0;
+        state
+    }
+
     /// Does the list have the keys? (A click elsewhere, or Tab to the Categories tree,
     /// takes them.)
     pub fn has_keys(&self) -> bool {
@@ -319,8 +334,8 @@ impl ListState {
     }
 
     /// Columns as they first were: default order, widths and visibility.
-    pub fn reset_columns(&mut self) {
-        let fresh = ListState::default();
+    pub fn reset_columns(&mut self, mac: bool) {
+        let fresh = ListState::desktop_default(mac);
         self.order = fresh.order;
         self.widths = fresh.widths;
         self.visible = fresh.visible;
@@ -648,6 +663,8 @@ pub fn show(
             .is_some_and(|p| screen(outer).contains(p));
     }
     let p = ui.painter_at(screen(outer));
+    let mac = crate::chrome::mac_layout(ui.ctx());
+    let colors = crate::theme::colors();
     let (l, t, r, b) = (
         outer.left(),
         outer.top(),
@@ -657,7 +674,11 @@ pub fn show(
     winui::solid(&p, screen(outer), FRAME());
     fill(&p, l + 1.0, t + 1.0, r - 1.0, b - 1.0, BG());
     let (cl, ct, cr, cb) = (l + 2.0, t + 2.0, r - 2.0, b - 2.0);
-    let font = winui::tahoma();
+    let font = if mac {
+        egui::FontId::proportional(crate::theme::font_size(13.0))
+    } else {
+        winui::tahoma()
+    };
     // Status at its default width follows the font and the language (#736): a few words to
     // measure, kept by egui from frame to frame.
     if st.status_fits {
@@ -880,7 +901,7 @@ pub fn show(
         let filtered = st.filters[*c].is_some();
         let open = st.filter_open.is_some_and(|(fc, _)| fc == *c);
         let roomy = x1 - x0 >= 44.0;
-        if roomy || filtered || hovered || open {
+        if (!mac && roomy) || filtered || hovered || open {
             let fr = funnel_rect(st, *c, *x0, *x1, ct);
             let color = if filtered {
                 FILTER_ON()
@@ -893,9 +914,9 @@ pub fn show(
                 p.rect_filled(screen(fr), crate::theme::metrics().part_radius, HEADER_BG());
             }
             funnel(&p, fr, color);
-            if roomy {
-                arrow_room += 14.0;
-            }
+        }
+        if roomy {
+            arrow_room += 14.0;
         }
         let full = crate::i18n::tc("column", TITLES[*c]);
         let label = winui::ellipsize(&p, &font, full, x1 - x0 - 10.0 - arrow_room);
@@ -915,7 +936,16 @@ pub fn show(
             *x0..=*x1,
             ct..=ct + header_h(),
         )));
-        text_font(&clip, font.clone(), x0 + 6.0, ct + 15.0, &label, TEXT());
+        let (baseline, ink) = if mac {
+            (winui::baseline_in(ct, header_h()), colors.muted)
+        } else {
+            (ct + 15.0, TEXT())
+        };
+        text_font(&clip, font.clone(), x0 + 6.0, baseline, &label, ink);
+    }
+    if mac {
+        let y = ct + header_h() - 1.0;
+        fill(&p, cl, y, rr, y, colors.header_line);
     }
 
     // ---- body ------------------------------------------------------------------------------
@@ -1092,7 +1122,40 @@ pub fn show(
             // The focused row's dotted outline only once the keyboard is in use, as every
             // control's focus (winui::keyboard_in_use).
             let has_focus = focus == Some(idx) && st.focused && keys_in_use;
-            if sel || has_focus {
+            if mac {
+                let stripe = screen(Rect::from_min_size(
+                    pos2(cl, top),
+                    egui::vec2(rr - cl + 1.0, row_h()),
+                ));
+                if idx % 2 == 1 {
+                    bp.rect_filled(stripe, 0.0, colors.list_grid);
+                }
+                let highlight = stripe.shrink2(egui::vec2(1.0, 2.0));
+                if picked {
+                    bp.rect_filled(
+                        highlight,
+                        6.0,
+                        if sel {
+                            SELECTED()
+                        } else {
+                            winui::SELECTED_INACTIVE()
+                        },
+                    );
+                }
+                if has_focus {
+                    let ink = if sel {
+                        colors.selection_text
+                    } else {
+                        colors.focus_ring
+                    };
+                    bp.rect_stroke(
+                        highlight,
+                        6.0,
+                        egui::Stroke::new(1.5, ink),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            } else if sel || has_focus {
                 // The row above its grid line; the focused row has a dotted outline (every other
                 // pixel), in the fill's inverse on a selected row. Both modes alike.
                 let (right, bottom) = (last_right - 1.0, top + row_h() - 2.0);
@@ -1120,10 +1183,11 @@ pub fn show(
                     winui::SELECTED_INACTIVE(),
                 );
             }
+            let icon_top = top + if mac { (row_h() - 16.0) / 2.0 } else { 0.0 };
             for (c, x0, x1) in &cols {
                 // The file-type icon sits in the File Name column, wherever it is.
                 let tx = if *c == 0 {
-                    icons.paint_in(ui, &bp, row.icon.clone(), pos2(x0 + 4.0, top));
+                    icons.paint_in(ui, &bp, row.icon.clone(), pos2(x0 + 4.0, icon_top));
                     x0 + 22.0
                 } else if *c == STATUS {
                     let cell = Rect::from_min_max(pos2(*x0, top), pos2(*x1 - 1.0, top + row_h()));
@@ -1137,16 +1201,25 @@ pub fn show(
                             ui,
                             &clip,
                             crate::icons::private_mark(ink),
-                            screen(Rect::from_min_size(pos2(x, top), egui::vec2(16.0, 16.0))),
+                            screen(Rect::from_min_size(
+                                pos2(x, icon_top),
+                                egui::vec2(16.0, 16.0),
+                            )),
                         );
                         x += 18.0;
                     }
                     // Its status icon before the text (#2008), in every theme; a warning's
                     // mark where it completed with one (#2064).
                     if row.warned {
-                        winui::status_mark(ui, &clip, crate::icons::Mark::Warn, pos2(x, top), sel);
+                        winui::status_mark(
+                            ui,
+                            &clip,
+                            crate::icons::Mark::Warn,
+                            pos2(x, icon_top),
+                            sel,
+                        );
                     } else {
-                        winui::status_icon(ui, &clip, row.status_icon, pos2(x, top), sel);
+                        winui::status_icon(ui, &clip, row.status_icon, pos2(x, icon_top), sel);
                     }
                     x + 18.0
                 } else {
@@ -1157,11 +1230,11 @@ pub fn show(
                         ui,
                         &bp,
                         IconKey::Silk("page_white_stack"),
-                        pos2(x0 + 2.0, top),
+                        pos2(x0 + 2.0, icon_top),
                     );
                 }
                 let cell = Rect::from_min_max(pos2(*x0, top), pos2(*x1 - 1.0, top + row_h()));
-                if *c == SOURCE {
+                if *c == SOURCE && !mac {
                     let cut = chip(
                         &bp.with_clip_rect(screen(cell.intersect(body))),
                         &font,
@@ -1178,7 +1251,11 @@ pub fn show(
                     }
                     continue;
                 }
-                let value = cell_text(*c, &row.cells[*c]);
+                let value = if *c == SOURCE {
+                    crate::i18n::t(&row.cells[*c]).to_owned()
+                } else {
+                    cell_text(*c, &row.cells[*c])
+                };
                 let s = winui::ellipsize(&bp, &font, &value, x1 - tx - 3.0);
                 // A cut cell shows its whole text on hover (Windows' list label tip); the
                 // Status cell shows the download's recent events.
@@ -1219,14 +1296,45 @@ pub fn show(
                 } else {
                     TEXT()
                 };
-                text_font(&clip, font.clone(), tx, top + 12.0, &s, ink);
+                let mut baseline = if mac {
+                    winui::baseline_in(top, row_h())
+                } else {
+                    top + 12.0
+                };
+                if mac
+                    && *c == STATUS
+                    && row_h() >= 26.0
+                    && x1 - tx > 18.0
+                    && let Some(frac) = row.progress
+                {
+                    baseline -= 3.0;
+                    let track = Rect::from_min_size(
+                        pos2(tx, top + row_h() - 7.0),
+                        egui::vec2((x1 - tx - 8.0).min(104.0), 3.0),
+                    );
+                    let (track_ink, fill_ink) = if sel {
+                        (crate::derive::mix(SELECTED(), ink, 0.32), ink)
+                    } else {
+                        (colors.meter_track, colors.progress_bar)
+                    };
+                    clip.rect_filled(screen(track), 1.5, track_ink);
+                    let width = track.width() * frac.clamp(0.0, 1.0) as f32;
+                    if width > 0.0 {
+                        clip.rect_filled(
+                            screen(Rect::from_min_size(track.min, egui::vec2(width, 3.0))),
+                            1.5,
+                            fill_ink,
+                        );
+                    }
+                }
+                text_font(&clip, font.clone(), tx, baseline, &s, ink);
             }
         }
         // The grid line is the item's own last row (top + 16), so icons are not clipped; in
         // both modes (dark changes only colours).
         let gy = top + row_h() - 1.0;
         // An empty list has no grid (the empty state stands alone).
-        if !rows.is_empty() {
+        if !mac && !rows.is_empty() {
             fill(&bp, cl, gy, rr, gy, GRID_H());
         }
     }
@@ -1247,7 +1355,7 @@ pub fn show(
         resp.clone().on_hover_text_at_pointer(full);
     }
     filter_box(ui, st);
-    for (_, _, x1) in cols.iter().filter(|_| !rows.is_empty()) {
+    for (_, _, x1) in cols.iter().filter(|_| !mac && !rows.is_empty()) {
         // On the column's last pixel, under its header's divider: one straight line from the
         // header down (#924: it sat a pixel to the right, on the next column's first).
         fill(&bp, *x1, body_top, *x1, rb, GRID_V_RIGHT());
@@ -2147,7 +2255,7 @@ mod tests {
         let mut reloaded = ListState::default();
         reloaded.apply(saved);
         assert!(reloaded.visible[DURATION]);
-        reloaded.reset_columns();
+        reloaded.reset_columns(false);
         assert!(!reloaded.visible[DURATION]);
     }
 
@@ -2233,7 +2341,7 @@ mod tests {
         // Columns as they first were: Status fits again.
         let mut st = ListState::default();
         st.apply(saved(80.0));
-        st.reset_columns();
+        st.reset_columns(false);
         assert!(st.status_fits);
     }
 

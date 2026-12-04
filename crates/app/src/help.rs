@@ -1241,7 +1241,18 @@ pub struct Shortcuts;
 
 impl Shortcuts {
     pub fn show(&mut self, ctx: &egui::Context) -> Outcome<()> {
-        let rows = SHORTCUTS.len() as f32;
+        let mac = crate::chrome::mac_layout(ctx);
+        let mut shortcuts = SHORTCUTS.to_vec();
+        if mac {
+            shortcuts.splice(
+                0..0,
+                [
+                    ("⌘,", crate::i18n::mark("Open Settings")),
+                    ("⌥⌘S", crate::i18n::mark("Show or hide the sidebar")),
+                ],
+            );
+        }
+        let rows = shortcuts.len() as f32;
         window(
             ctx,
             "shortcuts",
@@ -1252,10 +1263,19 @@ impl Shortcuts {
             |ui, o| {
                 let p = ui.painter().clone();
                 let ink = winui::TEXT();
-                for (i, (keys, what)) in SHORTCUTS.iter().enumerate() {
+                for (i, (keys, what)) in shortcuts.iter().enumerate() {
                     let y = o.y + 24.0 + 18.0 * i as f32;
                     // As this system writes it: ⌘N on macOS, the translated key names elsewhere.
-                    let keys = crate::chrome::key_label(keys);
+                    let keys = if mac {
+                        match *keys {
+                            "F3" => "⌘G / F3".to_owned(),
+                            "Alt+P" => "⇧⌘P".to_owned(),
+                            "Ctrl+M / F2" => "F2".to_owned(),
+                            _ => crate::chrome::key_label(keys),
+                        }
+                    } else {
+                        crate::chrome::key_label(keys)
+                    };
                     winui::fit(
                         ui,
                         &p,

@@ -84,7 +84,14 @@ pub fn select(id: &str, ctx: &egui::Context) -> Vec<String> {
     // pywal's file is followed again only if this theme is made from it (`themefile::load_in`).
     crate::themefile::forget_pywal();
     *SELECTED.lock().unwrap_or_else(|e| e.into_inner()) = id.clone();
-    if id.is_empty() || id == CLASSIC.id {
+    if id.is_empty() || id == CLASSIC.id || cfg!(target_os = "macos") && id == "macos" {
+        #[cfg(target_os = "macos")]
+        if !crate::app::phone::active(ctx) {
+            let system = crate::native::system(ctx);
+            *NATIVE_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(system);
+            set(crate::native::mac_theme(&system));
+            return Vec::new();
+        }
         set(CLASSIC.clone());
         return Vec::new();
     }
@@ -238,7 +245,8 @@ static NATIVE_SEEN: std::sync::Mutex<Option<crate::native::System>> = std::sync:
 /// While Native is the theme: made again when the system's accent or contrast changed. True
 /// when it was (the caller applies it: `apply_theme`, `apply_mode`).
 pub fn follow_system(ctx: &egui::Context) -> bool {
-    if current().id != "native" {
+    let id = current().id.as_ref();
+    if !matches!(id, "native" | "macos") {
         return false;
     }
     let system = crate::native::system(ctx);
@@ -248,6 +256,11 @@ pub fn follow_system(ctx: &egui::Context) -> bool {
     }
     *seen = Some(system);
     drop(seen);
+    #[cfg(target_os = "macos")]
+    if id == "macos" {
+        set(crate::native::mac_theme(&system));
+        return true;
+    }
     set(crate::native::theme(&system));
     true
 }
@@ -305,7 +318,25 @@ pub fn update(dark_mode_support: bool, always_dark: bool, ctx: &egui::Context) -
         .unwrap_or_else(|| ctx.system_theme() == Some(egui::Theme::Dark));
     #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
     let system_dark = ctx.system_theme() == Some(egui::Theme::Dark);
-    let want = wanted(dark_mode_support, always_dark, system_dark);
+    // A custom theme can set the window appearance. Read the application's appearance
+    // for the default macOS theme so switching away from a custom theme follows the OS.
+    #[cfg(target_os = "macos")]
+    let system_dark = if current().id == "macos" {
+        objc2::MainThreadMarker::new().map_or(system_dark, |mtm| {
+            objc2_app_kit::NSApplication::sharedApplication(mtm)
+                .effectiveAppearance()
+                .name()
+                .to_string()
+                .ends_with("DarkAqua")
+        })
+    } else {
+        system_dark
+    };
+    let want = if current().id == "macos" {
+        system_dark
+    } else {
+        wanted(dark_mode_support, always_dark, system_dark)
+    };
     let changed = DARK.swap(want, Ordering::Relaxed) != want;
     #[cfg(target_os = "android")]
     if changed {

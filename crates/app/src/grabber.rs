@@ -1142,6 +1142,17 @@ impl Grabber {
         );
         let body = Rect::from_min_max(pos2(inner.left(), head.bottom()), inner.max);
         if self.links.is_empty() {
+            // i18n: Link grabber, while it is empty
+            let instruction = crate::i18n::t(
+                "Paste links here (Ctrl+V), or send a page's links from the browser.",
+            );
+            let mac_instruction;
+            let instruction = if crate::chrome::mac_layout(ui.ctx()) {
+                mac_instruction = instruction.replace("Ctrl+V", "⌘V");
+                &mac_instruction
+            } else {
+                instruction
+            };
             winui::empty_state(
                 ui,
                 &p,
@@ -1149,10 +1160,7 @@ impl Grabber {
                 crate::icons::EmptyIcon::Links,
                 // i18n: Link grabber: the title in its empty list
                 crate::i18n::mark("No links yet"),
-                // i18n: Link grabber, while it is empty
-                crate::i18n::mark(
-                    "Paste links here (Ctrl+V), or send a page's links from the browser.",
-                ),
+                instruction,
                 None,
                 "grabber-empty",
             );

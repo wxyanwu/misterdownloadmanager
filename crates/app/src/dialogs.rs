@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use egui::{Pos2, Ui, ViewportId, vec2};
+use egui::{Pos2, Ui, ViewportId, pos2, vec2};
 use mdm_engine::ProbeInfo;
 use url::Url;
 
@@ -255,6 +255,25 @@ pub fn scroll<R>(
 ) -> R {
     crate::scale::keys(ui.ctx());
     crate::scale::pane(ui, id, vec2(size[0], size[1]), body)
+}
+
+/// A scrollable macOS form with its controls arranged independently of the window footer.
+pub(crate) fn mac_form(
+    ui: &mut Ui,
+    area: egui::Rect,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    body: impl FnOnce(&mut Ui),
+) {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+        ui.set_clip_rect(ui.clip_rect().intersect(area));
+        ui.spacing_mut().item_spacing = vec2(8.0, 12.0);
+        ui.spacing_mut().interact_size.y = 28.0;
+        egui::ScrollArea::vertical()
+            .id_salt(id)
+            .max_height(area.height())
+            .auto_shrink([false; 2])
+            .show(ui, body);
+    });
 }
 
 /// The interface size changed while window `vid` is open (#262): its size, `shown` points, at
@@ -711,7 +730,12 @@ fn dialog_window<T>(
     } else {
         0.0
     };
-    let outer = [client[0], client[1] + caption_h];
+    let inset = if crate::chrome::mac_layout(ctx) {
+        8.0
+    } else {
+        0.0
+    };
+    let outer = [client[0] + 2.0 * inset, client[1] + 2.0 * inset + caption_h];
     let vid = ViewportId::from_hash_of(id);
     // A new window: nothing kept about the last one applies to it (#440).
     if window_was_gone(ctx, key.with("window-pass")) {
@@ -775,7 +799,8 @@ fn dialog_window<T>(
         // One the user resizes can fill the screen too.
         .with_maximize_button(sizable);
     if let Some(least) = least {
-        builder = builder.with_min_inner_size([least[0], least[1] + caption_h]);
+        builder = builder
+            .with_min_inner_size([least[0] + 2.0 * inset, least[1] + 2.0 * inset + caption_h]);
     }
     // Every dialog carries the app icon: without one Windows draws its generic placeholder.
     builder = crate::quiet(builder.with_icon(crate::app_icon()));
@@ -810,9 +835,15 @@ fn dialog_window<T>(
                 let (shown, client) = match least {
                     Some(least) => {
                         let has = ui.max_rect().size();
-                        let shown = [has.x.max(least[0]), has.y.max(least[1] + caption_h)];
+                        let shown = [
+                            has.x.max(least[0] + 2.0 * inset),
+                            has.y.max(least[1] + 2.0 * inset + caption_h),
+                        ];
                         ui.ctx().data_mut(|d| d.insert_temp(now_key, shown));
-                        (shown, [shown[0], shown[1] - caption_h])
+                        (
+                            shown,
+                            [shown[0] - 2.0 * inset, shown[1] - 2.0 * inset - caption_h],
+                        )
                     }
                     None => (shown, client),
                 };
@@ -842,8 +873,8 @@ fn dialog_window<T>(
                 }
                 // The layout under the title bar, scrolled when the window is smaller.
                 let below = egui::Rect::from_min_max(
-                    origin + egui::vec2(0.0, caption_h),
-                    ui.max_rect().max,
+                    origin + egui::vec2(inset, caption_h + inset),
+                    ui.max_rect().max - egui::vec2(inset, inset),
                 );
                 let mut rest = ui.new_child(egui::UiBuilder::new().max_rect(below));
                 let out = scroll(&mut rest, key, client, |ui, o| {
@@ -1266,11 +1297,20 @@ impl AddUrl {
         if phone {
             return self.phone(ctx);
         }
-        let at = AddUrlLayout::for_window();
+        let mac = crate::chrome::mac_layout(ctx);
+        let at = if mac {
+            AddUrlLayout::mac()
+        } else {
+            AddUrlLayout::for_window()
+        };
         window(
             ctx,
             "add-url",
-            "Enter new address to download",
+            if mac {
+                "Add new download"
+            } else {
+                crate::i18n::mark("Enter new address to download")
+            },
             at.client,
             false,
             winui::BG(),
@@ -1382,7 +1422,11 @@ impl AddUrl {
                         winui::button(
                             ui,
                             at.ok.translate(o.to_vec2()),
-                            "OK",
+                            if mac {
+                                crate::i18n::mark("Continue")
+                            } else {
+                                "OK"
+                            },
                             ButtonKind::Default,
                             false,
                             None,
@@ -1802,7 +1846,7 @@ struct AddUrlLayout {
     /// Labels: where their text's baseline starts.
     address_label: Pos2,
     address: egui::Rect,
-    /// The "Use authorization" box around the sign-in (none on a phone).
+    /// Optional frame around the sign-in fields.
     group: Option<egui::Rect>,
     check: egui::Vec2,
     login_label: Pos2,
@@ -1816,6 +1860,24 @@ struct AddUrlLayout {
 }
 
 impl AddUrlLayout {
+    fn mac() -> Self {
+        let o = Pos2::ZERO;
+        Self {
+            client: [500.0, 193.0],
+            address_label: pos2(20.0, 24.0),
+            address: r(o, 20.0, 33.0, 460.0, 29.0),
+            group: None,
+            check: vec2(20.0, 76.0),
+            login_label: pos2(20.0, 107.0),
+            login: r(o, 20.0, 115.0, 222.0, 27.0),
+            password_label: pos2(258.0, 107.0),
+            password: r(o, 258.0, 115.0, 222.0, 27.0),
+            ok: r(o, 379.0, 154.0, 101.0, 28.0),
+            cancel: r(o, 291.0, 154.0, 80.0, 28.0),
+            error: (20.0, 172.0, 279.0),
+        }
+    }
+
     fn for_window() -> Self {
         let o = Pos2::ZERO;
         AddUrlLayout {
@@ -2756,13 +2818,18 @@ impl FileInfo {
             73.0,
             f32::INFINITY,
         );
-        let wide = (preview_w - 92.0).max(0.0);
+        let mac = crate::chrome::mac_layout(ctx);
+        let wide = (preview_w - 92.0).max(if mac { 36.0 } else { 0.0 });
         let cx = (wide / 2.0).floor();
         // Its own names for what opens from it (drop lists, the Save dialog): several may be
         // open at once (#1741), each with its own.
         let nth = self.nth;
         let own = |base: &str| nth.id(base);
-        let lay = FileInfoLayout::desktop(wide, cx, dy);
+        let lay = if mac {
+            FileInfoLayout::mac(wide, cx, dy)
+        } else {
+            FileInfoLayout::desktop(wide, cx, dy)
+        };
         let out = if crate::app::phone::active(ctx) {
             self.phone_window(ctx, nth, &mut open_zip)
         } else {
@@ -2906,10 +2973,11 @@ impl FileInfo {
                         winui::group_box(&p, group.translate(v), Some((o.x + 104.0, gap_end)));
                     }
                     winui::checkbox(ui, o + lay.remember, &mut self.remember, &caption, true);
-                    let mut folder = format!(
-                        "{}\\",
-                        display_path(&self.folder_of(self.category)).trim_end_matches('\\')
-                    );
+                    let mut folder = display_path(&self.folder_of(self.category));
+                    let separator = if mac { std::path::MAIN_SEPARATOR } else { '\\' };
+                    if !folder.ends_with(separator) {
+                        folder.push(separator);
+                    }
                     let folder_rc = lay.folder.translate(v);
                     // Read-only, and not a password box: bool::default() for both flags.
                     let folder_resp =
@@ -3718,6 +3786,44 @@ struct FileInfoLayout {
 }
 
 impl FileInfoLayout {
+    fn mac(wide: f32, cx: f32, dy: f32) -> Self {
+        let o = Pos2::ZERO;
+        let label = |y| LabelAt {
+            x: 96.0,
+            y,
+            right: true,
+        };
+        Self {
+            client: [570.0 + wide, 312.0 + dy],
+            url_label: label(36.0),
+            url: r(o, 108.0, 16.0, 354.0, 29.0),
+            category_label: label(75.0),
+            category: r(o, 108.0, 55.0, 194.0, 29.0),
+            new_category: r(o, 312.0, 55.0, 28.0, 29.0),
+            save_label: label(114.0),
+            save: r(o, 108.0, 94.0, 316.0, 29.0),
+            browse: r(o, 434.0, 94.0, 28.0, 29.0),
+            group: None,
+            remember: vec2(108.0, 133.0),
+            folder: r(o, 108.0, 156.0, 354.0, 27.0),
+            description_label: label(215.0),
+            description: r(o, 108.0, 195.0, 354.0, 29.0),
+            through: vec2(108.0, 236.0),
+            server_label: label(244.0 + dy),
+            server: pos2(108.0, 244.0 + dy),
+            right: 462.0,
+            buttons: Some([
+                r(o, 314.0, 266.0 + dy, 111.0, 30.0),
+                r(o, 437.0 + wide, 266.0 + dy, 117.0, 30.0),
+                r(o, 220.0, 266.0 + dy, 82.0, 30.0),
+            ]),
+            icon: vec2(499.0 + cx, 44.0),
+            size: pos2(515.0 + cx, 98.0),
+            size_centred: true,
+            preview: Some(r(o, 472.0, 128.0, 88.0 + wide, 28.0)),
+        }
+    }
+
     fn desktop(wide: f32, cx: f32, dy: f32) -> Self {
         let o = Pos2::ZERO;
         let label = |x, y| LabelAt { x, y, right: true };
@@ -5737,7 +5843,8 @@ impl Columns {
                 )
                 .clicked()
                 {
-                    let fresh = crate::list::ListState::default();
+                    let fresh =
+                        crate::list::ListState::desktop_default(crate::chrome::mac_layout(ctx));
                     self.order = fresh.order;
                     self.visible = fresh.visible;
                     self.reset = true;

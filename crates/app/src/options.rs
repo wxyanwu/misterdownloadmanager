@@ -14,6 +14,7 @@ use crate::settings::{self, ProxyKind, Settings};
 // English rect (`winui::rect` both ways) before laying out its inside.
 use crate::winui::{
     self, ButtonKind, LIGHT_BG, LIGHT_DISABLED, LIGHT_PAGE, LIGHT_TEXT, fill_l as fill, r, text,
+    text_font,
 };
 
 pub const DUPLICATE: [&str; 4] = [
@@ -162,6 +163,22 @@ pub(crate) fn set_rule_rows(s: &mut Settings, rows: &[RuleRow]) {
 
 /// Options → Remote's page number (the tabs' numbers).
 const REMOTE_PAGE: usize = 11;
+pub(crate) const MAC_BROWSERS_PAGE: usize = 12;
+const MAC_SETTINGS_ORDER: [usize; 13] = [
+    0,
+    MAC_BROWSERS_PAGE,
+    3,
+    2,
+    1,
+    4,
+    5,
+    REMOTE_PAGE,
+    6,
+    7,
+    8,
+    9,
+    10,
+];
 /// Test browser integration: from a check's line to the path under it (#818).
 const DETAIL_H: f32 = 18.0;
 /// What the Sites Logins list shows in place of a password: the same for every one; nothing
@@ -676,6 +693,7 @@ impl OptionsDialog {
         }
         // A phone (phone.rs): the sections as a list of rows, each opening its page.
         let phone = crate::app::phone::active(ctx);
+        let mac = !phone && crate::chrome::mac_layout(ctx);
         let listing = phone && !self.phone_section;
         let client = if listing {
             // The sections, and Helpers after them.
@@ -689,6 +707,8 @@ impl OptionsDialog {
             // A section's page on a phone: no tabs, so its content (16 to 414 points) is laid
             // out 412 wide, moved left by `PHONE_PAGE_SHIFT`: full size on most phones.
             [430.0 - 2.0 * PHONE_PAGE_SHIFT, 506.0]
+        } else if mac {
+            [704.0, 552.0]
         } else {
             [430.0, 506.0]
         };
@@ -699,6 +719,8 @@ impl OptionsDialog {
                 .iter()
                 .find(|(p, _)| *p == self.page)
                 .map_or("General", |(_, l)| *l)
+        } else if mac {
+            "Settings"
         } else {
             // i18n: window title: the Options window
             "Mister Download Manager Configuration"
@@ -707,8 +729,11 @@ impl OptionsDialog {
             if listing {
                 return self.phone_list(ui, o, client[0]);
             }
+            let client_origin = o;
             let o = if phone {
                 o - vec2(PHONE_PAGE_SHIFT, 0.0)
+            } else if mac {
+                o + vec2(218.0, -5.0)
             } else {
                 o
             };
@@ -719,13 +744,21 @@ impl OptionsDialog {
             }
             // Ctrl+Tab through the pages in the tabs' order (Archives, 10, came last).
             const ORDER: [usize; 12] = [0, 1, 2, 3, 4, 11, 5, 6, 7, 8, 9, 10];
-            let at = ORDER.iter().position(|p| *p == self.page).unwrap_or(0);
-            let by_key = winui::tab_keys(ui, ORDER.len(), at).map(|i| ORDER[i]);
-            let tabbed = if phone { None } else { tabs(ui, o, self.page) };
+            let order = if mac { &MAC_SETTINGS_ORDER[..] } else { &ORDER };
+            let at = order.iter().position(|p| *p == self.page).unwrap_or(0);
+            let by_key = winui::tab_keys(ui, order.len(), at).map(|i| order[i]);
+            let tabbed = if phone {
+                None
+            } else if mac {
+                settings_sidebar(ui, client_origin, client[1], self.page)
+            } else {
+                tabs(ui, o, self.page)
+            };
             if let Some(p) = tabbed.or(by_key) {
                 self.page = p;
             }
             match self.page {
+                _ if mac => self.mac_settings_page(ui, client_origin, client, downloads),
                 0 => self.general(ui, o),
                 1 => self.file_types(ui, o),
                 2 => self.save_to(ui, o, downloads),
@@ -744,16 +777,33 @@ impl OptionsDialog {
             let ok = !phone
                 && winui::button_light(
                     ui,
-                    r(o, 269.0, 477.0, 73.0, 21.0),
-                    "OK",
+                    if mac {
+                        r(client_origin, 610.0, 508.0, 78.0, 30.0)
+                    } else {
+                        r(o, 269.0, 477.0, 73.0, 21.0)
+                    },
+                    if mac { "Save" } else { "OK" },
                     ButtonKind::Default,
+                    false,
+                )
+                .clicked();
+            let cancel = mac
+                && winui::button_light(
+                    ui,
+                    r(client_origin, 522.0, 508.0, 78.0, 30.0),
+                    "Cancel",
+                    ButtonKind::Normal,
                     false,
                 )
                 .clicked();
             if !phone
                 && winui::button_light(
                     ui,
-                    r(o, 350.0, 477.0, 73.0, 21.0),
+                    if mac {
+                        r(client_origin, 208.0, 508.0, 74.0, 30.0)
+                    } else {
+                        r(o, 350.0, 477.0, 73.0, 21.0)
+                    },
                     // i18n: noun: button that opens the help
                     "Help",
                     ButtonKind::Normal,
@@ -763,11 +813,15 @@ impl OptionsDialog {
             {
                 crate::help::open_page("options.md");
             }
-            if modal {
+            if modal || mac && self.sub.is_some() {
                 Outcome::Open
-            } else if winui::escape_pressed(ui) {
+            } else if cancel || winui::escape_pressed(ui) {
                 Outcome::Closed
-            } else if ok || winui::enter_pressed(ui) {
+            } else if ok
+                || tabbed.is_none()
+                    && (!mac || ui.memory(|m| m.focused().is_none()))
+                    && winui::enter_pressed(ui)
+            {
                 Outcome::Done(())
             } else {
                 Outcome::Open
@@ -841,6 +895,207 @@ impl OptionsDialog {
     }
 
     // ---- pages --------------------------------------------------------------------------
+
+    fn mac_settings_page(
+        &mut self,
+        ui: &mut Ui,
+        o: Pos2,
+        client: [f32; 2],
+        downloads: &std::path::Path,
+    ) {
+        let area = r(o, 208.0, 22.0, client[0] - 232.0, 470.0);
+        crate::dialogs::mac_form(ui, area, ("settings", self.page), |ui| match self.page {
+            0 => self.mac_general(ui),
+            MAC_BROWSERS_PAGE => self.mac_browser_settings(ui),
+            1 => self.mac_file_types(ui),
+            3 => self.mac_downloads(ui),
+            4 => self.mac_connection(ui),
+            5 => self.mac_proxy(ui),
+            2 => {
+                mac_settings_group(ui, crate::i18n::t("Save to"), |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, 332.0, 83.0);
+                    self.save_to(ui, o, downloads);
+                });
+                mac_settings_group(ui, crate::i18n::t("Temporary directory"), |ui| {
+                    ui.label(crate::i18n::t(
+                        "Not used: file parts are written next to the file",
+                    ));
+                });
+            }
+            6 => {
+                mac_settings_group(ui, crate::i18n::t("Site Logins"), |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, 181.0, 87.0);
+                    self.logins(ui, o);
+                });
+                mac_settings_group(ui, crate::i18n::t("Cookies for video sites"), |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, 111.0, 282.0);
+                    self.video_cookies(ui, o);
+                });
+            }
+            9 => {
+                mac_settings_group(ui, crate::i18n::t("Write dates and times"), |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, 227.0, 102.0);
+                    self.regional(ui, o);
+                });
+                mac_settings_group(ui, crate::i18n::t("Videos' sound"), |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, 109.0, 360.0);
+                    self.sound_language(ui, o);
+                });
+            }
+            10 => {
+                mac_settings_group(ui, crate::i18n::t("Archives"), |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, 243.0, 101.0);
+                    self.archives(ui, o);
+                });
+                mac_settings_group(ui, crate::i18n::t("Link grabber"), |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, 101.0, 360.0);
+                    self.grabber_options(ui, o);
+                });
+            }
+            page => {
+                let (label, height) = match page {
+                    7 => (crate::i18n::t("Accounts"), 414.0),
+                    8 => (crate::i18n::t("Sounds"), 412.0),
+                    REMOTE_PAGE => (crate::i18n::t("Remote"), 430.0),
+                    _ => (crate::i18n::t("Regional"), 412.0),
+                };
+                mac_settings_group(ui, label, |ui| {
+                    let o = mac_fixed_panel(ui, 430.0, height, 83.0);
+                    match page {
+                        7 => self.accounts(ui, o),
+                        8 => self.sounds(ui, o),
+                        REMOTE_PAGE => self.remote_page(ui, o),
+                        _ => self.regional(ui, o),
+                    }
+                });
+            }
+        });
+    }
+
+    fn mac_general(&mut self, ui: &mut Ui) {
+        use crate::i18n::t;
+        let portable = mdm_ipc::portable_dir().is_some();
+        let tray = crate::tray::available();
+        if portable {
+            self.s.launch_on_startup = false;
+        }
+        mac_settings_group(ui, t("App and downloads"), |ui| {
+            ui.add_enabled(
+                !portable,
+                egui::Checkbox::new(&mut self.s.launch_on_startup, t("Launch at login")),
+            );
+            ui.checkbox(
+                &mut self.s.clipboard_autostart,
+                t("Offer to download links copied to the clipboard"),
+            );
+            ui.checkbox(
+                &mut self.s.confirm_delete,
+                t("Confirm before deleting downloads"),
+            );
+            ui.checkbox(
+                &mut self.s.keep_private_downloads,
+                t("Keep private-window downloads in the list"),
+            );
+        });
+        mac_settings_group(ui, t("Windows and menu bar"), |ui| {
+            for (value, label) in [
+                (&mut self.s.minimize_to_tray, t("Minimize to the menu bar")),
+                (
+                    &mut self.s.close_to_tray,
+                    t("Keep running when closing the window"),
+                ),
+                (
+                    &mut self.s.tray_panel,
+                    t("Show downloads when the menu bar icon is clicked"),
+                ),
+            ] {
+                ui.add_enabled(tray, egui::Checkbox::new(value, label));
+            }
+            #[cfg(target_os = "macos")]
+            ui.add_enabled(
+                tray && self.s.close_to_tray,
+                egui::Checkbox::new(
+                    &mut self.s.hide_dock_on_close,
+                    t("Hide the Dock icon when closing the main window"),
+                ),
+            );
+        });
+        mac_settings_group(ui, t("Keyboard shortcut"), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let label = t("Show or hide the main window");
+                ui.label(label);
+                let shortcut = &mut self.s.show_hide_hotkey;
+                let shown = if self.recording_hotkey {
+                    ui.input(|i| crate::hotkey::pending_modifiers_preview(i.modifiers))
+                        .unwrap_or_else(|| t("Press keys...").into())
+                } else {
+                    crate::hotkey::Shortcut::parse(shortcut).map_or_else(
+                        || t("Record shortcut…").into(),
+                        crate::hotkey::Shortcut::display,
+                    )
+                };
+                let button = ui.button(shown);
+                winui::name(&button, label);
+                record_show_hide(
+                    ui,
+                    &mut self.recording_hotkey,
+                    shortcut,
+                    button.clicked(),
+                    button.hovered(),
+                );
+                if ui
+                    .add_enabled(!shortcut.is_empty(), egui::Button::new(t("Clear")))
+                    .clicked()
+                {
+                    shortcut.clear();
+                    self.recording_hotkey = false;
+                }
+            });
+            if self.hotkey_taken && !self.s.show_hide_hotkey.is_empty() && !self.recording_hotkey {
+                ui.colored_label(winui::ERROR(), t("This shortcut is already in use"));
+            }
+        });
+    }
+
+    fn mac_browser_settings(&mut self, ui: &mut Ui) {
+        use crate::i18n::t;
+        mac_settings_group(ui, t("Download capture"), |ui| {
+            ui.checkbox(
+                &mut self.s.advanced_integration,
+                t("Use advanced browser integration"),
+            );
+            if ui.button(t("Test browser integration...")).clicked() {
+                self.sub = Some(Sub::Test(crate::extension::Tester::new(
+                    self.s.advanced_integration,
+                )));
+            }
+            egui::CollapsingHeader::new(t("Choose browsers")).show(ui, |ui| {
+                for (name, enabled) in &mut self.s.browsers {
+                    if !matches!(name.as_str(), "Internet Explorer" | "Microsoft Edge Legacy") {
+                        ui.checkbox(enabled, name.as_str());
+                    }
+                }
+            });
+        });
+        mac_settings_group(ui, t("Browser controls"), |ui| {
+            if ui.button(t("Capture shortcut keys…")).clicked() {
+                self.sub = Some(Sub::Keys(self.s.capture_opened));
+            }
+            if ui.button(t("Customize download panels…")).clicked() {
+                self.open_panels();
+            }
+        });
+    }
+
+    fn open_panels(&mut self) {
+        self.sub = Some(Sub::Panels(
+            self.s.video_panel,
+            PanelSize::of(&self.s),
+            mdm_ipc::capture::clean_video_panel_scale(self.s.video_panel_scale),
+            self.s.video_panel_sites.clone(),
+            String::new(),
+        ));
+    }
 
     fn general(&mut self, ui: &mut Ui, o: Pos2) {
         let p = ui.painter().clone();
@@ -1047,32 +1302,14 @@ impl OptionsDialog {
         } else {
             box_resp
         };
-        if hk_supported && box_resp.clicked() {
-            self.recording_hotkey = !self.recording_hotkey;
-        }
-        if hk_supported && self.recording_hotkey {
-            match ui.input(crate::hotkey::capture_from_egui) {
-                crate::hotkey::CaptureEvent::Recorded(sc) => {
-                    s.show_hide_hotkey = sc.canonical();
-                    self.recording_hotkey = false;
-                    winui::take_key(ui, egui::Key::Escape);
-                    winui::take_key(ui, egui::Key::Enter);
-                }
-                crate::hotkey::CaptureEvent::Clear => {
-                    s.show_hide_hotkey.clear();
-                    self.recording_hotkey = false;
-                    winui::take_key(ui, egui::Key::Escape);
-                }
-                crate::hotkey::CaptureEvent::Cancel => {
-                    self.recording_hotkey = false;
-                    winui::take_key(ui, egui::Key::Escape);
-                }
-                crate::hotkey::CaptureEvent::None => {
-                    if ui.input(|i| i.pointer.any_pressed()) && !box_resp.hovered() {
-                        self.recording_hotkey = false;
-                    }
-                }
-            }
+        if hk_supported {
+            record_show_hide(
+                ui,
+                &mut self.recording_hotkey,
+                &mut s.show_hide_hotkey,
+                box_resp.clicked(),
+                box_resp.hovered(),
+            );
         }
         p.rect_filled(
             box_rc,
@@ -1273,7 +1510,18 @@ impl OptionsDialog {
             self.sub = Some(Sub::Keys(self.s.capture_opened));
         }
         let label = crate::i18n::t("Customize MDM menu items in context menu of browsers");
-        let (rect, cut) = winui::text_right(&p, o.x + 313.0, o.y + 428.0, label, LIGHT_DISABLED());
+        let (rect, cut) = if crate::chrome::mac_layout(ui.ctx()) {
+            winui::text_right_within(
+                &p,
+                o.x + 283.0,
+                o.y + 428.0,
+                label,
+                LIGHT_DISABLED(),
+                o.x + 22.0,
+            )
+        } else {
+            winui::text_right(&p, o.x + 313.0, o.y + 428.0, label, LIGHT_DISABLED())
+        };
         if cut {
             winui::full_on_hover(ui, rect, ("general-right", 419), label);
         }
@@ -1303,14 +1551,60 @@ impl OptionsDialog {
         );
         winui::name(&panels_edit, label);
         if panels_edit.clicked() {
-            self.sub = Some(Sub::Panels(
-                self.s.video_panel,
-                PanelSize::of(&self.s),
-                mdm_ipc::capture::clean_video_panel_scale(self.s.video_panel_scale),
-                self.s.video_panel_sites.clone(),
-                String::new(),
-            ));
+            self.open_panels();
         }
+    }
+
+    fn mac_file_types(&mut self, ui: &mut Ui) {
+        use crate::i18n::t;
+        mac_settings_group(ui, t("Automatic downloads"), |ui| {
+            mac_multiline(
+                ui,
+                t("Automatically start downloading the following file types:"),
+                &mut self.s.auto_types,
+                "mac-auto-types",
+            );
+            if ui.button(t("Default")).clicked() {
+                self.s.auto_types = settings::DEFAULT_AUTO_TYPES.into();
+            }
+            ui.add_space(6.0);
+            let label = t("Don't take files smaller than (KB, 0 = any size):");
+            ui.horizontal_wrapped(|ui| {
+                ui.label(label);
+                let (rect, _) = ui.allocate_exact_size(vec2(78.0, 28.0), Sense::hover());
+                let edit = winui::number_field(
+                    ui,
+                    rect,
+                    &mut self.min_kb,
+                    0,
+                    10_000_000,
+                    true,
+                    LIGHT_PAGE(),
+                );
+                winui::name(&edit, label);
+            });
+        });
+        mac_settings_group(ui, t("Capture exclusions"), |ui| {
+            mac_multiline(
+                ui,
+                t("Don't start downloading automatically from the following sites:"),
+                &mut self.s.excluded_sites,
+                "mac-excluded-sites",
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t("(separate names by spaces)"));
+                if ui.button(t("Default")).clicked() {
+                    self.s.excluded_sites = settings::DEFAULT_EXCLUDED_SITES.into();
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(t(
+                "Don't start downloading automatically from the following addresses:",
+            ));
+            if ui.button(t("Edit list ...")).clicked() {
+                self.sub = Some(Sub::Addresses(self.s.excluded_addresses.join("\n")));
+            }
+        });
     }
 
     fn file_types(&mut self, ui: &mut Ui, o: Pos2) {
@@ -1650,42 +1944,51 @@ impl OptionsDialog {
             true,
         )
         .on_hover_text(tip);
-        // Down by the rows above it; its empty bottom shortened by as much.
-        group(ui, o, 21.0, 379.0, 380.0, 90.0, "Temporary directory");
-        // D-004: no temporary directory — parts are written next to the file, so there is
-        // nothing to assemble at the end.
-        let none = crate::i18n::t("Not used: file parts are written next to the file");
-        let (browse_x, browse_w) =
-            winui::buttons_to_right(&p, 390.0, 0.0, &[("Browse", 73.0)], 160.0)[0];
-        readonly(ui, r(o, 30.0, 394.0, browse_x - 6.0 - 30.0, 23.0), none);
-        winui::button_light(
-            ui,
-            r(o, browse_x, 395.0, browse_w, 21.0),
-            // i18n: verb: choose a folder
-            "Browse",
-            ButtonKind::Disabled,
-            false,
-        );
-        // Inside its group box (right border at 401): the note's room ends 9 px before it, as
-        // its text starts 9 px after the left one. The window's far edge (426) let a longer
-        // translation wrap past the group box and the page frame's border.
-        winui::paragraph_until(
-            ui,
-            &p,
-            o.x + 30.0,
-            o.y + 432.0,
-            crate::i18n::t(
-                "Mister Download Manager writes every connection straight into the final\nfile (a sparse part file next to it), so no temporary directory and no\nassembling step are needed.",
-            ),
-            LIGHT_TEXT(),
-            o.x + 392.0,
-            o.y + 452.0,
-            13.0,
-        );
+        let mac = crate::chrome::mac_layout(ui.ctx());
+        if !mac {
+            // Down by the rows above it; its empty bottom shortened by as much.
+            group(ui, o, 21.0, 379.0, 380.0, 90.0, "Temporary directory");
+            // D-004: no temporary directory — parts are written next to the file, so there is
+            // nothing to assemble at the end.
+            let none = crate::i18n::t("Not used: file parts are written next to the file");
+            let (browse_x, browse_w) =
+                winui::buttons_to_right(&p, 390.0, 0.0, &[("Browse", 73.0)], 160.0)[0];
+            readonly(ui, r(o, 30.0, 394.0, browse_x - 6.0 - 30.0, 23.0), none);
+            winui::button_light(
+                ui,
+                r(o, browse_x, 395.0, browse_w, 21.0),
+                // i18n: verb: choose a folder
+                "Browse",
+                ButtonKind::Disabled,
+                false,
+            );
+            // Inside its group box (right border at 401): the note's room ends 9 px before it, as
+            // its text starts 9 px after the left one. The window's far edge (426) let a longer
+            // translation wrap past the group box and the page frame's border.
+            winui::paragraph_until(
+                ui,
+                &p,
+                o.x + 30.0,
+                o.y + 432.0,
+                crate::i18n::t(
+                    "Mister Download Manager writes every connection straight into the final\nfile (a sparse part file next to it), so no temporary directory and no\nassembling step are needed.",
+                ),
+                LIGHT_TEXT(),
+                o.x + 392.0,
+                o.y + 452.0,
+                13.0,
+            );
+        }
         // #93: the built-in categories by file type as shipped again (beside OK, on this page).
         if winui::button_light(
             ui,
-            r(o, 21.0, 477.0, 232.0, 21.0),
+            r(
+                o,
+                21.0,
+                if mac { 383.0 } else { 477.0 },
+                232.0,
+                if mac { 28.0 } else { 21.0 },
+            ),
             "Restore the built-in categories",
             ButtonKind::Normal,
             false,
@@ -1723,6 +2026,69 @@ impl OptionsDialog {
             && typed.trim_end_matches(['\\', '/']) != default.trim_end_matches(['\\', '/']))
         .then(|| typed.to_owned());
         self.s.set_category_dir(cat, own);
+    }
+
+    fn mac_downloads(&mut self, ui: &mut Ui) {
+        use crate::i18n::t;
+        let s = &mut self.s;
+        mac_settings_group(ui, t("Download windows"), |ui| {
+            ui.checkbox(&mut s.show_start_dialog, t("Show start download dialog"));
+            if !s.show_start_dialog {
+                ui.checkbox(
+                    &mut s.only_add_to_queue,
+                    t("Do not start downloading, only add files to the queue"),
+                );
+            } else if crate::app::EARLY_START {
+                ui.checkbox(&mut s.start_immediately, t("Start downloading immediately while displaying \"Download File Info\" dialog"));
+            }
+            ui.checkbox(&mut s.show_complete, t("Show download complete dialog"));
+            ui.checkbox(&mut s.hold_popups, t("Don't show pop-ups while a full-screen app or presentation is running"))
+                .on_hover_text(t("\"Download complete\" and the other windows MDM opens by itself wait while a full-screen game, app or video, a presentation or the locked screen is on, and show when you're back. The windows you open yourself, and links from your browser, always show"));
+            if ui
+                .button(t("Customize \"Download progress\" dialog"))
+                .clicked()
+            {
+                self.sub = Some(Sub::Progress {
+                    show: s.show_progress,
+                    minimized: s.show_progress_minimized,
+                });
+            }
+            if let Some(until) = self.snoozed_until {
+                let p = ui.painter().clone();
+                let o = mac_fixed_panel(ui, 416.0, 31.0, 214.0);
+                if snooze_line(ui, &p, o + vec2(0.0, 19.0), until) {
+                    self.resume_snooze = true;
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
+        mac_settings_group(ui, t("Queue and resume"), |ui| {
+            ui.checkbox(
+                &mut s.queue_panel_later,
+                t("Show queue selection panel on pressing \"Download Later\" button"),
+            );
+            ui.checkbox(
+                &mut s.queue_panel_batch,
+                t("Show queue selection panel on closing batch download dialogs"),
+            );
+            ui.checkbox(
+                &mut s.ignore_mtime,
+                t("Ignore file modification time changes when resuming a download"),
+            );
+            ui.label(t("If a duplicate download link is added:"));
+            let selected = usize::from(s.duplicate_action).min(DUPLICATE.len() - 1);
+            egui::ComboBox::from_id_salt("opt-duplicate")
+                .selected_text(t(DUPLICATE[selected]))
+                .show_ui(ui, |ui| {
+                    for (index, label) in DUPLICATE.iter().enumerate() {
+                        ui.selectable_value(&mut s.duplicate_action, index as u8, t(label));
+                    }
+                });
+        });
+        mac_settings_group(ui, t("Browser identification"), |ui| {
+            let o = mac_fixed_panel(ui, 418.0, 56.0, 374.0);
+            self.user_agent(ui, o);
+        });
     }
 
     fn downloads(&mut self, ui: &mut Ui, o: Pos2) {
@@ -2003,15 +2369,7 @@ impl OptionsDialog {
             &line,
             true,
         );
-        // Locked again: what went beyond comes back to the ceiling.
-        if was && !self.s.many_connections {
-            if self.conns.parse::<u32>().is_ok_and(|n| n > locked) {
-                self.conns = locked.to_string();
-            }
-            for (_, n) in &mut self.s.conn_exceptions {
-                *n = (*n).min(locked);
-            }
-        }
+        self.clamp_connections(was);
         winui::etched_h(&p, o.x + 30.0, o.y + 163.0, 359.0);
         // i18n: plural noun: label before a list of exceptions
         text(
@@ -2021,6 +2379,26 @@ impl OptionsDialog {
             crate::i18n::t("Exceptions:"),
             LIGHT_TEXT(),
         );
+        self.connection_exceptions(ui, o);
+        self.connection_limits(ui, o);
+        self.connection_dns(ui, o);
+    }
+
+    fn clamp_connections(&mut self, was: bool) {
+        let locked = mdm_engine::download::MAX_CONNECTIONS;
+        // Locked again: what went beyond comes back to the ceiling.
+        if was && !self.s.many_connections {
+            if self.conns.parse::<u32>().is_ok_and(|n| n > locked) {
+                self.conns = locked.to_string();
+            }
+            for (_, n) in &mut self.s.conn_exceptions {
+                *n = (*n).min(locked);
+            }
+        }
+    }
+
+    fn connection_exceptions(&mut self, ui: &mut Ui, o: Pos2) {
+        let p = ui.painter().clone();
         // The user's exceptions, then the caps the engine learned (read-only "(auto)" rows).
         let rows: Vec<Vec<String>> = self
             .s
@@ -2112,6 +2490,10 @@ impl OptionsDialog {
                 self.sub = Some(Sub::Exception(Some(i), server, n.to_string()));
             }
         }
+    }
+
+    fn connection_limits(&mut self, ui: &mut Ui, o: Pos2) {
+        let p = ui.painter().clone();
         // Download limits (shared with the Scheduler's page).
         let gp = r(o, 21.0, 315.0, 380.0, 82.0);
         let gap = winui::caption_gap(&p, o.x + 37.0, o.x + 132.0, "Download limits", true);
@@ -2165,6 +2547,10 @@ impl OptionsDialog {
             "Show warning before stopping downloads",
             on,
         );
+    }
+
+    fn connection_dns(&mut self, ui: &mut Ui, o: Pos2) {
+        let p = ui.painter().clone();
         // DNS (#36): who answers the names; the details in Settings....
         // i18n: label before the choice of DNS (the service that turns names into addresses)
         text(
@@ -2235,12 +2621,209 @@ impl OptionsDialog {
             winui::full_on_hover(ui, rect, "site-rules-about", about);
         }
         if rules.clicked() {
-            self.sub = Some(Sub::Rules(Box::new(RulesEdit {
-                rows: rule_rows(&self.s),
-                list: Default::default(),
-                editing: None,
-            })));
+            self.open_site_rules();
         }
+    }
+
+    fn open_site_rules(&mut self) {
+        self.sub = Some(Sub::Rules(Box::new(RulesEdit {
+            rows: rule_rows(&self.s),
+            list: Default::default(),
+            editing: None,
+        })));
+    }
+
+    fn mac_connection(&mut self, ui: &mut Ui) {
+        use crate::i18n::{fmt, integer, t};
+        mac_settings_group(ui, t("Connections per download"), |ui| {
+            let locked = mdm_engine::download::MAX_CONNECTIONS;
+            let was = self.s.many_connections;
+            let label = fmt(
+                t("Allow more than {n} connections"),
+                &[("n", &integer(locked.into()))],
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t("Default max. conn. number"));
+                let size = egui::vec2(104.0, 28.0);
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let response = winui::spin_box(
+                    ui,
+                    rect,
+                    &mut self.conns,
+                    1,
+                    self.s.connection_limit().into(),
+                    true,
+                    "opt-conns",
+                );
+                winui::name(&response, t("Default max. conn. number"));
+            });
+            ui.checkbox(&mut self.s.many_connections, label);
+            self.clamp_connections(was);
+        });
+        mac_settings_group(ui, t("Download limits"), |ui| {
+            ui.checkbox(&mut self.s.limits_on, t("Enable download limits"));
+            if self.s.limits_on {
+                ui.horizontal_wrapped(|ui| {
+                    mac_number(ui, t("Megabytes"), &mut self.mb, 999_999);
+                    mac_number(ui, t("Hours"), &mut self.hours, 999);
+                });
+                ui.checkbox(
+                    &mut self.s.limits_warn,
+                    t("Show warning before stopping downloads"),
+                );
+            }
+        });
+        mac_settings_group(ui, t("DNS and site rules"), |ui| {
+            let names = dns_names();
+            let selected = dns_index(&self.s);
+            let mut next = selected;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t("DNS:"));
+                egui::ComboBox::from_id_salt("opt-dns")
+                    .selected_text(&names[selected])
+                    .show_ui(ui, |ui| {
+                        for (index, name) in names.iter().enumerate() {
+                            ui.selectable_value(&mut next, index, name);
+                        }
+                    });
+                if ui
+                    .add_enabled(self.s.dns_mode != 0, egui::Button::new(t("Settings...")))
+                    .clicked()
+                {
+                    self.sub = Some(Sub::Dns(DnsEdit::from(&self.s)));
+                }
+            });
+            if next != selected {
+                set_dns_index(&mut self.s, next);
+                if next > 0 {
+                    self.sub = Some(Sub::Dns(DnsEdit::from(&self.s)));
+                }
+            }
+            if ui.button(t("Site rules...")).clicked() {
+                self.open_site_rules();
+            }
+        });
+        mac_settings_group(ui, t("Site connection limits"), |ui| {
+            egui::CollapsingHeader::new(t("Exceptions:"))
+                .default_open(!self.s.conn_exceptions.is_empty())
+                .show(ui, |ui| {
+                    let o = mac_fixed_panel(ui, 404.0, 112.0, 180.0);
+                    self.connection_exceptions(ui, o);
+                });
+        });
+    }
+
+    fn mac_proxy(&mut self, ui: &mut Ui) {
+        use crate::i18n::t;
+        let s = &mut self.s;
+        let before = (s.proxy_mode, s.proxy_from_browser);
+        let mut chose_mode = false;
+        mac_settings_group(ui, t("Proxy mode"), |ui| {
+            let modes = [
+                "No proxy/socks",
+                "Use system settings",
+                "Use automatic configuration script",
+                "Manual proxy/socks configuration",
+            ];
+            egui::ComboBox::from_id_salt("mac-proxy-mode")
+                .width(ui.available_width())
+                .selected_text(t(modes[usize::from(s.proxy_mode.min(3))]))
+                .show_ui(ui, |ui| {
+                    for (i, mode) in modes.iter().enumerate() {
+                        chose_mode |= ui
+                            .selectable_value(&mut s.proxy_mode, i as u8, t(mode))
+                            .clicked();
+                    }
+                });
+            if before.0 != s.proxy_mode {
+                tick_manual_protocols(s);
+            }
+            if s.proxy_mode == 2 {
+                mac_edit(ui, t("Address"), &mut s.proxy_script, false);
+            }
+        });
+        if s.proxy_mode == 3 {
+            mac_settings_group(ui, t("Proxy server"), |ui| {
+                mac_edit(ui, t("Proxy server address"), &mut s.proxy_host, false);
+                ui.horizontal_wrapped(|ui| {
+                    mac_number(ui, t("Port"), &mut s.proxy_port, 65535);
+                    ui.label(t("Type"));
+                    let kind = s.manual_proxy().map_or(s.proxy_kind, |(kind, _, _)| kind);
+                    egui::ComboBox::from_id_salt("opt-proxy-type")
+                        .selected_text(kind.label())
+                        .show_ui(ui, |ui| {
+                            for next in ProxyKind::ALL {
+                                if ui.selectable_label(kind == next, next.label()).clicked() {
+                                    choose_proxy_kind(s, next);
+                                }
+                            }
+                        });
+                });
+                let kind = s.manual_proxy().map_or(s.proxy_kind, |(kind, _, _)| kind);
+                if kind.is_socks() {
+                    let current = s
+                        .manual_proxy()
+                        .map_or(s.proxy_remote_dns, |(_, remote, _)| remote);
+                    let mut remote = current;
+                    if ui
+                        .checkbox(&mut remote, t("Look up site names through the proxy"))
+                        .changed()
+                    {
+                        strip_proxy_scheme(s);
+                        s.proxy_remote_dns = remote;
+                    }
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.checkbox(&mut s.proxy_http, "HTTP");
+                        ui.checkbox(&mut s.proxy_https, "HTTPS");
+                    });
+                }
+                if kind.has_login() {
+                    egui::CollapsingHeader::new(t("Proxy authentication"))
+                        .default_open(!s.proxy_user.is_empty())
+                        .show(ui, |ui| {
+                            mac_edit(ui, t("UserName"), &mut s.proxy_user, false);
+                            mac_edit(ui, t("Password"), &mut s.proxy_pass, true);
+                        });
+                }
+            });
+        }
+        mac_settings_group(ui, t("Fallback and diagnostics"), |ui| {
+            ui.checkbox(
+                &mut self.s.proxy_from_browser,
+                t("Retry using the browser’s proxy"),
+            );
+            note_proxy_choice(&mut self.s, before.0, before.1, chose_mode);
+            let status = self.proxy_test_status();
+            if ui
+                .add_enabled(!self.proxy_test_running(), egui::Button::new(t("Test")))
+                .clicked()
+            {
+                self.start_proxy_test(ui.ctx());
+            }
+            if let Some((line, ok)) = status {
+                ui.colored_label(if ok { LIGHT_TEXT() } else { winui::ERROR() }, line);
+            }
+        });
+        mac_settings_group(ui, t("Network adapter"), |ui| {
+            self.adapter_controls(ui, None);
+            let socks = self.s.proxy_mode == 3
+                && self
+                    .s
+                    .manual_proxy()
+                    .map_or(self.s.proxy_kind, |(kind, _, _)| kind)
+                    .is_socks();
+            let mut passive = self.s.ftp_passive || socks;
+            if ui
+                .add_enabled(
+                    !socks,
+                    egui::Checkbox::new(&mut passive, t("Use FTP in PASV mode")),
+                )
+                .changed()
+            {
+                self.s.ftp_passive = passive;
+            }
+        });
     }
 
     fn proxy(&mut self, ui: &mut Ui, o: Pos2) {
@@ -2501,7 +3084,7 @@ impl OptionsDialog {
         if !socks_ftp {
             s.ftp_passive = passive;
         }
-        self.adapter_row(ui, o);
+        self.adapter_controls(ui, Some(o));
     }
 
     /// Proxy / Socks → Test (#1558): one request through what the page says now (its proxy, the
@@ -2509,10 +3092,7 @@ impl OptionsDialog {
     /// whether it answered and the address the internet sees.
     fn proxy_test_row(&mut self, ui: &mut Ui, o: Pos2) {
         let p = ui.painter().clone();
-        let running = self
-            .proxy_test
-            .as_ref()
-            .is_some_and(|t| t.lock().unwrap().is_none());
+        let running = self.proxy_test_running();
         let kind = if running {
             ButtonKind::Disabled
         } else {
@@ -2520,45 +3100,9 @@ impl OptionsDialog {
         };
         let w = winui::button_fit_width(&p, "Test", 73.0, 150.0);
         if winui::button_light(ui, r(o, 30.0, 345.0, w, 21.0), "Test", kind, false).clicked() {
-            let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
-            self.proxy_test = Some(slot.clone());
-            let adapters = self
-                .adapters
-                .as_ref()
-                .map(|(_, a)| a.clone())
-                .unwrap_or_else(crate::netwatch::adapters);
-            let opts = mdm_engine::Options {
-                dns: self.s.dns(),
-                route: mdm_engine::net::route_for(&self.s.net_adapter, &adapters),
-                ..mdm_tools::net(self.s.proxy())
-            };
-            let ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                let line = match proxy_probe(&opts) {
-                    Ok((took, ip)) => (
-                        crate::i18n::fmt(
-                            // i18n: Options → Proxy / Socks: Test's answer; {ms} milliseconds; {ip} the internet address the site saw (the proxy's, or this computer's without one)
-                            crate::i18n::t("Answered in {ms} ms. The internet sees {ip}."),
-                            &[
-                                ("ms", &crate::i18n::integer(took.as_millis() as u64)),
-                                ("ip", &ip),
-                            ],
-                        ),
-                        true,
-                    ),
-                    Err(why) => (why, false),
-                };
-                *slot.lock().unwrap() = Some(line);
-                ctx.request_repaint();
-            });
+            self.start_proxy_test(ui.ctx());
         }
-        let status = self.proxy_test.as_ref().map(|t| {
-            t.lock().unwrap().clone().unwrap_or_else(|| {
-                // i18n: Options → Proxy / Socks: Test is running
-                (crate::i18n::t("Asking...").to_owned(), true)
-            })
-        });
-        if let Some((line, ok)) = status {
+        if let Some((line, ok)) = self.proxy_test_status() {
             let color = if ok {
                 LIGHT_TEXT()
             } else {
@@ -2572,10 +3116,59 @@ impl OptionsDialog {
         }
     }
 
+    fn proxy_test_running(&self) -> bool {
+        self.proxy_test
+            .as_ref()
+            .is_some_and(|t| t.lock().unwrap().is_none())
+    }
+
+    fn start_proxy_test(&mut self, ctx: &egui::Context) {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        self.proxy_test = Some(slot.clone());
+        let adapters = self
+            .adapters
+            .as_ref()
+            .map(|(_, a)| a.clone())
+            .unwrap_or_else(crate::netwatch::adapters);
+        let opts = mdm_engine::Options {
+            dns: self.s.dns(),
+            route: mdm_engine::net::route_for(&self.s.net_adapter, &adapters),
+            ..mdm_tools::net(self.s.proxy())
+        };
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let line = match proxy_probe(&opts) {
+                Ok((took, ip)) => (
+                    crate::i18n::fmt(
+                        // i18n: Options → Proxy / Socks: Test's answer; {ms} milliseconds; {ip} the internet address the site saw (the proxy's, or this computer's without one)
+                        crate::i18n::t("Answered in {ms} ms. The internet sees {ip}."),
+                        &[
+                            ("ms", &crate::i18n::integer(took.as_millis() as u64)),
+                            ("ip", &ip),
+                        ],
+                    ),
+                    true,
+                ),
+                Err(why) => (why, false),
+            };
+            *slot.lock().unwrap() = Some(line);
+            ctx.request_repaint();
+        });
+    }
+
+    fn proxy_test_status(&self) -> Option<(String, bool)> {
+        self.proxy_test.as_ref().map(|t| {
+            t.lock().unwrap().clone().unwrap_or_else(|| {
+                // i18n: Options → Proxy / Socks: Test is running
+                (crate::i18n::t("Asking...").to_owned(), true)
+            })
+        })
+    }
+
     /// Proxy / Socks → Network adapter (#35): the adapter every connection goes through (a VPN's),
     /// and what it is doing now. The list is the computer's adapters, read every 2 s; the one
     /// chosen stays in it while it's gone, "(not connected)".
-    fn adapter_row(&mut self, ui: &mut Ui, o: Pos2) {
+    fn adapter_controls(&mut self, ui: &mut Ui, legacy_origin: Option<Pos2>) {
         use mdm_engine::Route;
         let stale = self
             .adapters
@@ -2590,15 +3183,17 @@ impl OptionsDialog {
             .map(|(_, a)| a.clone())
             .unwrap_or_default();
         let p = ui.painter().clone();
-        winui::etched_h(&p, o.x + 21.0, o.y + 372.0, 381.0);
-        // i18n: label before the choice of network adapter (Ethernet, Wi-Fi, a VPN's) every connection must go through
-        text(
-            &p,
-            o.x + 27.0,
-            o.y + 395.0,
-            crate::i18n::t("Network adapter:"),
-            LIGHT_TEXT(),
-        );
+        if let Some(o) = legacy_origin {
+            winui::etched_h(&p, o.x + 21.0, o.y + 372.0, 381.0);
+            // i18n: label before the choice of network adapter (Ethernet, Wi-Fi, a VPN's) every connection must go through
+            text(
+                &p,
+                o.x + 27.0,
+                o.y + 395.0,
+                crate::i18n::t("Network adapter:"),
+                LIGHT_TEXT(),
+            );
+        }
         // The choices: any, then each adapter with its address (the ones with none too: a VPN
         // switched off), the chosen one kept when it's gone.
         let chosen = self.s.net_adapter.trim().to_owned();
@@ -2632,16 +3227,31 @@ impl OptionsDialog {
             .iter()
             .position(|v| v.eq_ignore_ascii_case(&chosen))
             .unwrap_or(0);
-        let shown: Vec<&str> = labels.iter().map(String::as_str).collect();
-        if let Some(i) = winui::combo_light(
-            ui,
-            r(o, 130.0, 380.0, 265.0, 21.0),
-            &shown,
-            at,
-            true,
-            "opt-adapter",
-        ) {
-            self.s.net_adapter = values[i].clone();
+        if let Some(o) = legacy_origin {
+            let shown: Vec<&str> = labels.iter().map(String::as_str).collect();
+            if let Some(i) = winui::combo_light(
+                ui,
+                r(o, 130.0, 380.0, 265.0, 21.0),
+                &shown,
+                at,
+                true,
+                "opt-adapter",
+            ) {
+                self.s.net_adapter = values[i].clone();
+            }
+        } else {
+            let mut next = at;
+            egui::ComboBox::from_id_salt("opt-adapter")
+                .width(ui.available_width())
+                .selected_text(&labels[at])
+                .show_ui(ui, |ui| {
+                    for (i, label) in labels.iter().enumerate() {
+                        ui.selectable_value(&mut next, i, label);
+                    }
+                });
+            if next != at {
+                self.s.net_adapter = values[next].clone();
+            }
         }
         // What it does now.
         let (line, ok) = match mdm_engine::net::route_for(&self.s.net_adapter, &adapters) {
@@ -2677,20 +3287,24 @@ impl OptionsDialog {
         } else {
             crate::theme::colors().error_strong
         };
-        // Up to two lines, each cut with "..." (whole on hover) when a translation is longer.
-        for (row, part) in line.lines().take(2).enumerate() {
-            let (rect, cut) = winui::label_into(
-                &p,
-                o.x + 27.0,
-                o.y + 422.0 + 15.0 * row as f32,
-                part,
-                color,
-                o.x + 400.0,
-                o.x + 27.0,
-            );
-            if cut {
-                winui::full_on_hover(ui, rect, ("opt-adapter-state", row), part);
+        if let Some(o) = legacy_origin {
+            // Up to two lines, each cut with "..." (whole on hover) when a translation is longer.
+            for (row, part) in line.lines().take(2).enumerate() {
+                let (rect, cut) = winui::label_into(
+                    &p,
+                    o.x + 27.0,
+                    o.y + 422.0 + 15.0 * row as f32,
+                    part,
+                    color,
+                    o.x + 400.0,
+                    o.x + 27.0,
+                );
+                if cut {
+                    winui::full_on_hover(ui, rect, ("opt-adapter-state", row), part);
+                }
             }
+        } else {
+            ui.colored_label(color, line);
         }
     }
 
@@ -2991,9 +3605,7 @@ impl OptionsDialog {
                 self.sub = Some(Sub::Login(Some(i), site, user, pass));
             }
         }
-        // Not on Android: a browser's cookies are in its own app's storage, which no other app
-        // can read.
-        if !cfg!(target_os = "android") {
+        if !crate::chrome::mac_layout(ui.ctx()) && !cfg!(target_os = "android") {
             self.video_cookies(ui, o);
         }
     }
@@ -3004,7 +3616,9 @@ impl OptionsDialog {
     fn video_cookies(&mut self, ui: &mut Ui, o: Pos2) {
         let p = ui.painter().clone();
         // i18n: Options → Sites Logins: group box title: yt-dlp signs in to video sites with a browser's cookies
-        group(ui, o, 16.0, 270.0, 392.0, 130.0, "Cookies for video sites");
+        if !crate::chrome::mac_layout(ui.ctx()) {
+            group(ui, o, 16.0, 270.0, 392.0, 130.0, "Cookies for video sites");
+        }
         let browsers = mdm_tools::proc::cookie_browsers();
         let at = self.cookie_browser.min(browsers.len() - 1);
         let on = !self.s.video_cookies.is_empty();
@@ -3022,7 +3636,7 @@ impl OptionsDialog {
             // i18n: Options → Sites Logins → Cookies for video sites: read the cookies of the browser chosen in the list after it
             "From browser:",
             true,
-            Some(194.0),
+            Some(o.x + 194.0),
         )
         .on_hover_text(tip);
         let choose = |s: &mut Settings, i: usize| s.video_cookies = browsers[i].to_owned();
@@ -3198,7 +3812,9 @@ impl OptionsDialog {
         );
         let s = &mut self.s;
         // i18n: Options → Archives: group box title
-        group(ui, o, 16.0, 92.0, 392.0, 259.0, "Archives");
+        if !crate::chrome::mac_layout(ui.ctx()) {
+            group(ui, o, 16.0, 92.0, 392.0, 259.0, "Archives");
+        }
         winui::checkbox_light(
             ui,
             o + vec2(30.0, 110.0),
@@ -3425,8 +4041,17 @@ impl OptionsDialog {
                 "opt-passwords-saved",
             );
         }
+        if !crate::chrome::mac_layout(ui.ctx()) {
+            self.grabber_options(ui, o);
+        }
+    }
+
+    fn grabber_options(&mut self, ui: &mut Ui, o: Pos2) {
+        let s = &mut self.s;
         // i18n: Options → Archives: group box title
-        group(ui, o, 16.0, 351.0, 392.0, 116.0, "Link grabber");
+        if !crate::chrome::mac_layout(ui.ctx()) {
+            group(ui, o, 16.0, 351.0, 392.0, 116.0, "Link grabber");
+        }
         winui::checkbox_light(
             ui,
             o + vec2(30.0, 367.0),
@@ -3584,7 +4209,9 @@ impl OptionsDialog {
             406.0,
         );
         let reg = &mut self.s.regional;
-        group(ui, o, 16.0, 92.0, 392.0, 250.0, "Write dates and times");
+        if !crate::chrome::mac_layout(ui.ctx()) {
+            group(ui, o, 16.0, 92.0, 392.0, 250.0, "Write dates and times");
+        }
         let system = winui::radio_light(
             ui,
             o + vec2(30.0, 112.0),
@@ -3697,7 +4324,9 @@ impl OptionsDialog {
             crate::i18n::t("Used by the list of downloads and the Scheduler."),
             LIGHT_DISABLED(),
         );
-        self.sound_language(ui, o);
+        if !crate::chrome::mac_layout(ui.ctx()) {
+            self.sound_language(ui, o);
+        }
     }
 
     /// Regional → the language videos' sound comes in when they have several (#1961: YouTube's
@@ -3706,7 +4335,9 @@ impl OptionsDialog {
     fn sound_language(&mut self, ui: &mut Ui, o: Pos2) {
         let p = ui.painter().clone();
         // i18n: Options → Regional: group box title: the language of a video's sound, for videos that come with several (dubbed ones)
-        group(ui, o, 16.0, 354.0, 392.0, 110.0, "Videos' sound");
+        if !crate::chrome::mac_layout(ui.ctx()) {
+            group(ui, o, 16.0, 354.0, 392.0, 110.0, "Videos' sound");
+        }
         let codes = crate::videodlg::sound_language_choices(&self.s.video_sound_language);
         let names: Vec<String> = std::iter::once(
             // i18n: Options → Regional → Videos' sound: the first choice, each video's own sound (the language it was made in), the default
@@ -7115,50 +7746,216 @@ impl OptionsDialog {
     }
 }
 
+// (page, label, x0, x1, label x): the rows never move sideways, only swap front and back.
+// Remote (#141, ours) joins the first row, which is sized by its labels since.
+const GENERAL_TABS: [(usize, &str, f32, f32, f32); 6] = [
+    // i18n: tab title: general settings
+    (0, crate::i18n::mark("General"), 8.0, 82.0, 26.0),
+    // i18n: tab title
+    (1, crate::i18n::mark("File types"), 82.0, 166.0, 101.0),
+    // i18n: tab title: where downloads are saved
+    (2, crate::i18n::mark("Save to"), 166.0, 241.0, 185.0),
+    // i18n: tab title: download settings
+    (3, crate::i18n::mark("Downloads"), 241.0, 330.0, 260.0),
+    // i18n: tab title: connection settings
+    (4, crate::i18n::mark("Connection"), 330.0, 419.0, 349.0),
+    (
+        REMOTE_PAGE,
+        // i18n: tab title: control MDM from a phone or another computer on the local network
+        crate::i18n::mark("Remote"),
+        380.0,
+        419.0,
+        390.0,
+    ),
+];
+// IDM's Dial Up / VPN tab is gone (D-021: no modem support; it did nothing); ours, Regional
+// (how dates and times are written), Accounts (#44, debrid services) and Archives (#37) share
+// the row, sized by their labels.
+const OTHER_TABS: [(usize, &str, f32, f32, f32); 6] = [
+    // i18n: tab title
+    (5, crate::i18n::mark("Proxy / Socks"), 8.0, 104.0, 20.0),
+    // i18n: tab title: user names and passwords for sites
+    (6, crate::i18n::mark("Sites Logins"), 104.0, 192.0, 116.0),
+    // i18n: tab title: the user's debrid service accounts (Real-Debrid…)
+    (7, crate::i18n::mark("Accounts"), 192.0, 265.0, 204.0),
+    // i18n: tab title: sound settings
+    (8, crate::i18n::mark("Sounds"), 265.0, 336.0, 279.0),
+    // i18n: tab title: how dates and times are written (date order, 12- or 24-hour clock)
+    (9, crate::i18n::mark("Regional"), 336.0, 380.0, 350.0),
+    // i18n: tab title: extracting downloaded archives, and Link grabber
+    (10, crate::i18n::mark("Archives"), 380.0, 419.0, 390.0),
+];
+
+fn record_show_hide(
+    ui: &Ui,
+    recording: &mut bool,
+    shortcut: &mut String,
+    clicked: bool,
+    hovered: bool,
+) {
+    if clicked {
+        *recording = !*recording;
+    }
+    if !*recording {
+        return;
+    }
+    use crate::hotkey::CaptureEvent;
+    match ui.input(crate::hotkey::capture_from_egui) {
+        CaptureEvent::Recorded(sc) => {
+            *shortcut = sc.canonical();
+            *recording = false;
+            winui::take_key(ui, egui::Key::Escape);
+            winui::take_key(ui, egui::Key::Enter);
+        }
+        CaptureEvent::Clear => {
+            shortcut.clear();
+            *recording = false;
+            winui::take_key(ui, egui::Key::Escape);
+        }
+        CaptureEvent::Cancel => {
+            *recording = false;
+            winui::take_key(ui, egui::Key::Escape);
+        }
+        CaptureEvent::None => {
+            if !hovered && ui.input(|i| i.pointer.any_pressed()) {
+                *recording = false;
+            }
+        }
+    }
+}
+
+fn mac_fixed_panel(ui: &mut Ui, width: f32, height: f32, top: f32) -> Pos2 {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
+    rect.min - vec2(0.0, top)
+}
+
+fn mac_edit(ui: &mut Ui, label: &str, value: &mut String, secret: bool) {
+    ui.label(label);
+    let edit = egui::TextEdit::singleline(value)
+        .password(secret)
+        .desired_width(f32::INFINITY);
+    winui::name(&ui.add(edit), label);
+}
+
+fn mac_multiline(ui: &mut Ui, label: &str, value: &mut String, id: &str) {
+    ui.label(label);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 70.0), Sense::hover());
+    let edit = winui::multiline_light(ui, rect, value, id, true);
+    winui::name(&edit, label);
+}
+
+fn mac_number(ui: &mut Ui, label: &str, value: &mut String, max: u64) {
+    ui.label(label);
+    let (rect, _) = ui.allocate_exact_size(vec2(68.0, 28.0), egui::Sense::hover());
+    let edit = winui::number_field(ui, rect, value, 1, max, true, LIGHT_PAGE());
+    winui::name(&edit, label);
+}
+
+pub(crate) fn mac_settings_group(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
+    if !title.is_empty() {
+        ui.label(
+            egui::RichText::new(title)
+                .size(crate::theme::font_size(14.0))
+                .strong(),
+        );
+    }
+    egui::Frame::new()
+        .fill(LIGHT_PAGE())
+        .corner_radius(9)
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 3.0;
+            contents(ui);
+        });
+}
+
+fn settings_sidebar(ui: &mut Ui, o: Pos2, height: f32, page: usize) -> Option<usize> {
+    let p = ui.painter().clone();
+    let c = crate::theme::colors();
+    let bounds = r(o, 12.0, 12.0, 174.0, height - 24.0);
+    p.rect_filled(bounds, 10.0, c.tree);
+    let font = egui::FontId::proportional(crate::theme::font_size(13.0));
+    let sections = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(bounds)
+            .accessibility_role(egui::Role::TabList),
+    );
+    sections
+        .ctx()
+        .accesskit_node_builder(sections.unique_id(), |n| {
+            n.set_size_of_set(MAC_SETTINGS_ORDER.len())
+        });
+    let mut next = None;
+    for (row, &index) in MAC_SETTINGS_ORDER.iter().enumerate() {
+        let y = 24.0
+            + 34.0 * row as f32
+            + if row >= 10 {
+                18.0
+            } else if row >= 5 {
+                9.0
+            } else {
+                0.0
+            };
+        let area = r(o, 20.0, y, 158.0, 30.0);
+        let label = if index == MAC_BROWSERS_PAGE {
+            crate::i18n::t("Browser integration")
+        } else {
+            GENERAL_TABS
+                .iter()
+                .chain(&OTHER_TABS)
+                .find(|t| t.0 == index)
+                .map_or("", |t| crate::i18n::t(t.1))
+        };
+        let response = sections.interact(
+            area,
+            egui::Id::unique(("settings-section", index)),
+            Sense::click(),
+        );
+        let selected = index == page;
+        winui::expose(&response, egui::Role::Tab, label, true, Some(selected));
+        winui::position_in_set(&response, row, MAC_SETTINGS_ORDER.len());
+        if selected || response.hovered() {
+            p.rect_filled(
+                area,
+                7.0,
+                if selected {
+                    c.selection_inactive
+                } else {
+                    c.toolbar_hot
+                },
+            );
+        }
+        if response.has_focus() {
+            winui::focus_ring_round(&p, area, 7.0);
+        }
+        let shown = winui::ellipsize(&p, &font, label, area.width() - 20.0);
+        text_font(
+            &p,
+            font.clone(),
+            o.x + 30.0,
+            o.y + winui::baseline_in(y, 30.0),
+            &shown,
+            c.text,
+        );
+        if response.clicked() {
+            next = Some(index);
+        }
+        if shown != label {
+            response.on_hover_text(label);
+        }
+    }
+    next
+}
+
 /// The two-row tab strip and the page frame; returns the page clicked.
 fn tabs(ui: &mut Ui, o: Pos2, page: usize) -> Option<usize> {
-    // (page, label, x0, x1, label x): the rows never move sideways, only swap front and back.
-    // Remote (#141, ours) joins the first row, which is sized by its labels since.
-    const G: [(usize, &str, f32, f32, f32); 6] = [
-        // i18n: tab title: general settings
-        (0, crate::i18n::mark("General"), 8.0, 82.0, 26.0),
-        // i18n: tab title
-        (1, crate::i18n::mark("File types"), 82.0, 166.0, 101.0),
-        // i18n: tab title: where downloads are saved
-        (2, crate::i18n::mark("Save to"), 166.0, 241.0, 185.0),
-        // i18n: tab title: download settings
-        (3, crate::i18n::mark("Downloads"), 241.0, 330.0, 260.0),
-        // i18n: tab title: connection settings
-        (4, crate::i18n::mark("Connection"), 330.0, 419.0, 349.0),
-        (
-            REMOTE_PAGE,
-            // i18n: tab title: control MDM from a phone or another computer on the local network
-            crate::i18n::mark("Remote"),
-            380.0,
-            419.0,
-            390.0,
-        ),
-    ];
-    // IDM's Dial Up / VPN tab is gone (D-021: no modem support; it did nothing); ours, Regional
-    // (how dates and times are written), Accounts (#44, debrid services) and Archives (#37) share
-    // the row, sized by their labels.
-    const P: [(usize, &str, f32, f32, f32); 6] = [
-        // i18n: tab title
-        (5, crate::i18n::mark("Proxy / Socks"), 8.0, 104.0, 20.0),
-        // i18n: tab title: user names and passwords for sites
-        (6, crate::i18n::mark("Sites Logins"), 104.0, 192.0, 116.0),
-        // i18n: tab title: the user's debrid service accounts (Real-Debrid…)
-        (7, crate::i18n::mark("Accounts"), 192.0, 265.0, 204.0),
-        // i18n: tab title: sound settings
-        (8, crate::i18n::mark("Sounds"), 265.0, 336.0, 279.0),
-        // i18n: tab title: how dates and times are written (date order, 12- or 24-hour clock)
-        (9, crate::i18n::mark("Regional"), 336.0, 380.0, 350.0),
-        // i18n: tab title: extracting downloaded archives, and Link grabber
-        (10, crate::i18n::mark("Archives"), 380.0, 419.0, 390.0),
-    ];
     let p = ui.painter().clone();
     let border = winui::HEADER_LINE();
-    let (g, pr) = (tab_row(&p, &G, false), tab_row(&p, &P, false));
+    let (g, pr) = (
+        tab_row(&p, &GENERAL_TABS, false),
+        tab_row(&p, &OTHER_TABS, false),
+    );
     let first_row = page < 5 || page == REMOTE_PAGE;
     let (front, back): (&[_], &[_]) = if first_row { (&g, &pr) } else { (&pr, &g) };
     let mut clicked = None;
@@ -7343,6 +8140,9 @@ fn header(
     rule_x0: f32,
     rule_x1: f32,
 ) {
+    if crate::chrome::mac_layout(ui.ctx()) {
+        return;
+    }
     let p = ui.painter().clone();
     icon.image(true).paint_at(ui, r(o, 21.0, 54.0, 32.0, 32.0));
     let font = if bold {

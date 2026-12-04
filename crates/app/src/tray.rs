@@ -519,7 +519,15 @@ impl Native {
         );
         let stop_queue = add(&menu, mark("Stop main download queue"), TrayCmd::StopQueue);
         // i18n: plural noun: opens the Options window (settings)
-        add(&menu, mark("Options"), TrayCmd::Options);
+        add(
+            &menu,
+            if cfg!(target_os = "macos") {
+                mark("Settings…")
+            } else {
+                mark("Options")
+            },
+            TrayCmd::Options,
+        );
         menu.append(&PredefinedMenuItem::separator()).ok();
         // i18n: verb: quit the app
         add(&menu, mark("Exit"), TrayCmd::Exit);

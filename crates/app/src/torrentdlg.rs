@@ -1197,6 +1197,29 @@ pub struct Seeding {
 
 /// A typed share ratio ("2", "1.5", "0,75") in hundredths, at least 0.01; None when it isn't a
 /// number.
+fn mac_torrent_limit(
+    ui: &mut Ui,
+    on: &mut bool,
+    label: &str,
+    value: &mut String,
+    unit: &str,
+    max_len: usize,
+    decimal: bool,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(on, label);
+        if *on {
+            let edit = egui::TextEdit::singleline(value).desired_width(72.0);
+            winui::name(&ui.add(edit), label);
+            if !unit.is_empty() {
+                ui.label(unit);
+            }
+            value.retain(|c| c.is_ascii_digit() || decimal && matches!(c, '.' | ','));
+            value.truncate(max_len);
+        }
+    });
+}
+
 fn ratio_hundredths(s: &str) -> Option<u32> {
     let v: f64 = s.trim().replace(',', ".").parse().ok()?;
     (v.is_finite() && v > 0.0).then(|| ((v * 100.0).round() as u32).clamp(1, 1_000_000))
@@ -1327,6 +1350,202 @@ impl TorrentSettings {
         self.applied.take()
     }
 
+    fn mac_body(
+        &mut self,
+        ui: &mut Ui,
+        o: Pos2,
+        open_own: &mut bool,
+        modal: bool,
+    ) -> Outcome<TorrentChoice> {
+        use crate::i18n::t;
+        use crate::options::mac_settings_group as group;
+        let id = egui::Id::unique("mac-torrent-pane");
+        if crate::dialogs::window_was_gone(ui.ctx(), id.with("last-seen")) {
+            ui.ctx().data_mut(|d| d.remove::<usize>(id));
+        }
+        let mut page = ui.ctx().data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
+        let bar = r(o, 24.0, 16.0, 512.0, 32.0);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().interact_size.y = 28.0;
+                for (i, label) in [t("Seeding"), t("Network"), t("Trackers and filters")]
+                    .iter()
+                    .enumerate()
+                {
+                    ui.selectable_value(&mut page, i, *label);
+                }
+            });
+        });
+        ui.ctx().data_mut(|d| d.insert_temp(id, page));
+        crate::dialogs::mac_form(
+            ui,
+            r(o, 24.0, 62.0, 512.0, 389.0),
+            ("torrent", page),
+            |ui| match page {
+                0 => {
+                    group(ui, t("Seeding"), |ui| {
+                        ui.checkbox(
+                            &mut self.share,
+                            t("Keep sharing torrents after they finish"),
+                        );
+                        if self.share {
+                            mac_torrent_limit(
+                                ui,
+                                &mut self.stop_ratio_on,
+                                t("Stop sharing at a share ratio of"),
+                                &mut self.stop_ratio,
+                                "",
+                                6,
+                                true,
+                            );
+                            mac_torrent_limit(
+                                ui,
+                                &mut self.stop_min_on,
+                                t("Stop sharing after sharing for"),
+                                &mut self.stop_min,
+                                t("minutes"),
+                                6,
+                                false,
+                            );
+                        } else {
+                            ui.label(t("Off: a finished torrent stops, like any download."));
+                        }
+                        ui.add_space(8.0);
+                        mac_torrent_limit(
+                            ui,
+                            &mut self.upload_on,
+                            t("Limit uploading for all torrents to"),
+                            &mut self.upload_kb,
+                            t("KBytes/sec"),
+                            7,
+                            false,
+                        );
+                    });
+                    group(ui, t("File associations"), |ui| {
+                        ui.checkbox(
+                            &mut self.assoc,
+                            t("Open magnet links and .torrent files with Mister Download Manager"),
+                        );
+                        ui.label(t(
+                            "For your account only. Another app set as the default stays first.",
+                        ));
+                    });
+                }
+                1 => {
+                    let n = &mut self.net;
+                    group(ui, t("Incoming connections"), |ui| {
+                        ui.checkbox(&mut n.incoming, t("Accept incoming connections"));
+                        if n.incoming {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(t("Port:"));
+                                let field =
+                                    egui::TextEdit::singleline(&mut self.port).desired_width(86.0);
+                                winui::name(&ui.add(field), t("Port:"));
+                                self.port.retain(|c| c.is_ascii_digit());
+                                self.port.truncate(5);
+                            });
+                            ui.checkbox(&mut n.upnp, t("Map the port on the router (UPnP)"));
+                            let mut off = false;
+                            let utp = if n.proxy { &mut off } else { &mut n.utp };
+                            let resp = ui.add_enabled(
+                                !n.proxy,
+                                egui::Checkbox::new(utp, t("Connect over uTP too (UDP)")),
+                            );
+                            winui::why_disabled(
+                                resp,
+                                n.proxy,
+                                "Off with the proxy: uTP goes over UDP, which a SOCKS5 proxy doesn't carry",
+                            );
+                        }
+                    });
+                    group(ui, t("Peer discovery and proxy"), |ui| {
+                        ui.checkbox(&mut n.dht, t("Find peers through the DHT"));
+                        ui.checkbox(&mut n.lsd, t("Find peers on the local network"))
+                            .on_hover_text(t(
+                                "It tells the computers on your network which torrents you have.",
+                            ));
+                        let can_proxy = self.socks || n.proxy;
+                        let resp = ui.add_enabled(
+                            can_proxy,
+                            egui::Checkbox::new(
+                                &mut n.proxy,
+                                t("Use the proxy (Options → Proxy / Socks, SOCKS5)"),
+                            ),
+                        );
+                        winui::why_disabled(
+                            resp,
+                            !can_proxy,
+                            "Set a SOCKS5 proxy in Options → Proxy / Socks (Manual, Type SOCKS5) first",
+                        );
+                        if n.proxy {
+                            ui.label(t(
+                                "With it, incoming connections, the DHT and local peers are off.",
+                            ));
+                        }
+                        ui.checkbox(
+                            &mut n.stop_idle,
+                            t("Stop the torrent engine when no torrent is running"),
+                        );
+                    });
+                }
+                _ => {
+                    let n = &mut self.net;
+                    group(ui, t("Address blocklist"), |ui| {
+                        let label = t("Block the addresses in this list (P2P or eMule format):");
+                        ui.label(label);
+                        let field = egui::TextEdit::singleline(&mut n.blocklist)
+                            .desired_width(f32::INFINITY);
+                        winui::name(&ui.add(field), label);
+                        ui.label(t(
+                            "Fetched again every 7 days. Changes apply when no torrent is running.",
+                        ));
+                    });
+                    group(ui, t("Public tracker list"), |ui| {
+                        let label = t("Add the trackers of this public list to public torrents:");
+                        ui.checkbox(&mut n.public_trackers, label);
+                        if n.public_trackers {
+                            let field = egui::TextEdit::singleline(&mut n.public_list)
+                                .desired_width(f32::INFINITY);
+                            winui::name(&ui.add(field), label);
+                            ui.label(t("Fetched once a day. Never added to private torrents."));
+                            ui.label(t("Turned off, the trackers already added stay."));
+                        }
+                        *open_own |= ui
+                            .add_enabled(!modal, egui::Button::new(t("Own trackers...")))
+                            .clicked();
+                    });
+                }
+            },
+        );
+        let cancel = winui::button(
+            ui,
+            r(o, 354.0, 466.0, 84.0, 30.0),
+            "Cancel",
+            ButtonKind::Normal,
+            modal,
+            None,
+        )
+        .clicked();
+        let save = winui::button(
+            ui,
+            r(o, 450.0, 466.0, 86.0, 30.0),
+            "Save",
+            ButtonKind::Default,
+            modal,
+            None,
+        )
+        .clicked();
+        if modal {
+            Outcome::Open
+        } else if cancel || winui::escape_pressed(ui) {
+            Outcome::Closed
+        } else if save || ui.memory(|m| m.focused().is_none()) && winui::enter_pressed(ui) {
+            Outcome::Done(self.choice())
+        } else {
+            Outcome::Open
+        }
+    }
+
     pub fn show(&mut self, ctx: &egui::Context) -> Outcome<TorrentChoice> {
         // A phone: a page of rows, each change applied at once (phone.rs). Sharing, the
         // connection and the speed are Settings → Torrents' own rows; this page has the rest.
@@ -1335,17 +1554,18 @@ impl TorrentSettings {
         }
         let mut open_own = false;
         let modal = self.own_trackers.is_some();
+        let mac = crate::chrome::mac_layout(ctx);
         let out = window(
             ctx,
             "torrent-settings",
             "Torrent settings",
-            [
-                470.0,
-                610.0 + crate::app::phone::phone_buttons_extra(ctx, 2),
-            ],
+            if mac { [560.0, 512.0] } else { [470.0, 610.0] },
             false,
             winui::BG(),
             |ui, o| {
+                if mac {
+                    return self.mac_body(ui, o, &mut open_own, modal);
+                }
                 let p = ui.painter().clone();
                 winui::checkbox(
                     ui,

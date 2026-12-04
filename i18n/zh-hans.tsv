@@ -274,6 +274,7 @@
 #. verb: save the changes
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 	&Apply	应用(&A)
+	&Check	选中(&C)
 #. text in the Scheduler window; button in standard windows
 #. verb: close the window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
@@ -300,6 +301,7 @@
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 	&Tutorials	教程(&T)
+	&Uncheck	取消选中(&U)
 #. text in phonesystem.rs
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
@@ -692,6 +694,7 @@
 #. column title: a paired device's network address
 #. column title: the web address (URL)
 	Address	地址
+	Address blocklist	地址阻止列表
 #. message or event log entry in the main window
 #. {host} = a server name such as "example.com" (keep the braces as they are)
 	Address changed to {host}	地址已更改为 {host}
@@ -908,6 +911,7 @@
 #. the phone's Settings → Torrents → Port: no fixed port; a free one is picked at each start
 #, machine
 	Any free port	任意空闲端口
+	App and downloads	应用与下载
 #. text in the Scheduler window
 	April	四月
 #. window title in extracting archives (a download's log, the Archive password window); text in extracting archives (a download's log, the Archive password window); text in the Link grabber window; text in grabberphone.rs
@@ -938,10 +942,12 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Argentina	阿根廷
+	aria2 RPC	aria2 RPC 接口
 #. text in the settings
 #. the aria2 RPC's secret (Options → Remote → aria2 RPC) in the system's keychain (Credential Manager, the keyring): its name there
 #, machine
 	aria2 RPC secret	aria2 RPC 密钥
+	aria2 RPC...	aria2 RPC 接口...
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Armenia	亚美尼亚
@@ -1012,6 +1018,7 @@
 #. remote control page (on a phone): category choice: the category follows the file's type
 #, machine
 	Automatic (by file type)	自动（按文件类型）
+	Automatic downloads	自动下载
 #. text in the Options window
 #. {category} = a category name such as "Music" (keep the braces as they are)
 	Automatically put in "{category}" category the following file types:	自动将以下文件类型放入“{category}”类别：
@@ -1099,6 +1106,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Brazil	巴西
+	Bring All to Front	将全部窗口置于前台
 #. text in the Options window
 #, machine
 	Bring back {names} as they were shipped: their names, file types and folders? Your own categories, General and Torrents stay as they are. Downloads already moved to General stay there.	恢复 {names} 的默认设置：名称、文件类型和文件夹？您自己的类别、“常规”和“种子”保持不变。已移至“常规”的下载任务仍保留在该类别。
@@ -1122,10 +1130,13 @@
 #. the phone's bottom bar: the page of the app's own web browser
 #, machine
 	Browser	浏览器
+	Browser controls	浏览器内操作
 #. text in setup.rs
 #. a step of the first start's setup window: the extension that hands the browser's downloads to MDM
 #, machine
 	Browser extension	浏览器扩展
+	Browser identification	浏览器标识
+	Browser integration	浏览器集成
 #. text in extension.rs
 #, machine
 	Browser integration isn't set up on this computer, so no browser can reach Mister Download Manager yet.	此计算机尚未设置浏览器集成，浏览器暂时无法访问 Mister Download Manager。
@@ -1207,6 +1218,8 @@
 #. group box title in the Options window; text in the Options window
 #, machine
 	Capture downloads from the following browsers:	从以下浏览器捕获下载：
+	Capture exclusions	捕获排除项
+	Capture shortcut keys…	设置浏览器下载快捷键…
 #. text in extension.rs
 #. the headline of the window that offers the browser extension
 #, machine
@@ -1374,6 +1387,7 @@
 #. text in langpick.rs; text in setup.rs
 #, machine
 	Choose a language	选择语言
+	Choose browsers	选择浏览器
 #. text in a dialog box
 #. the Columns dialog: what it is for, above its list of the download list's columns
 #, machine
@@ -1418,6 +1432,7 @@
 #. the phone's browser's settings: a snackbar once cleared
 #, machine
 	Cleared	已清除
+	Click'n'Load	Click'n'Load
 #. text in cnl.rs
 #. notice: Click'n'Load couldn't start; {port} is 9666; JDownloader is another download manager that uses the same port
 #, machine
@@ -1584,6 +1599,7 @@
 #. text in the Options window
 #, machine
 	Connections:	连接数：
+	Continue	继续
 #. text in a dialog box
 #. Certificate warning: question before Continue once / Always for this site / Cancel
 #, machine
@@ -1709,6 +1725,7 @@
 #. text in the Options window
 #, machine
 	Customize "Download progress" dialog	自定义“下载进度”对话框
+	Customize download panels…	自定义下载面板…
 #. text in the Options window
 #, machine
 	Customize keys to prevent or force downloading with MDM	自定义按键以阻止或强制使用 MDM 下载
@@ -1879,6 +1896,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Djibouti	吉布提
+	DNS and site rules	DNS 与站点规则
 #. text in the settings
 #. a way of asking a DNS, in its name in messages: "Cloudflare (DNS over HTTPS)"
 #, machine
@@ -1977,6 +1995,7 @@
 #. text in phoneoptions.rs
 #, machine
 	Download at most	最多下载
+	Download capture	接管浏览器下载
 #. window title in a dialog box; text in a dialog box; text in the Options window
 #, machine
 	Download complete	下载完成
@@ -2087,6 +2106,7 @@
 #. the headline of the first start's helpers window
 #, machine
 	Download videos from YouTube and 1,000+ sites	从 YouTube 和 1,000 多个网站下载视频
+	Download windows	下载窗口
 #. text in the Download video window
 #. the phone's Download video page: its go button; {choice} the quality ("1080p") or the sound's kind, {size} its size
 #. {size} = a file size such as "4.2 MB" (keep the braces as they are)
@@ -2321,6 +2341,7 @@
 #. {n} = a number (keep the braces as they are)
 #, machine
 	empty: {n}, as in Options	留空：{n}，使用“选项”中的设置
+	Enable download limits	启用下载限额
 #. text in crashui.rs
 #. crash report window button: end the frozen MDM and start it again
 #, machine
@@ -2488,6 +2509,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Falkland Islands	福克兰群岛
+	Fallback and diagnostics	备用代理与诊断
 #. text in whereis.rs
 #. how far a download's server is, by its round trip (over 150 ms)
 #, machine
@@ -2544,6 +2566,7 @@
 #. window title: the question asked when the name typed in Download File Info's Save As is a file already there
 #, machine
 	File already exists	文件已存在
+	File associations	文件关联
 #. text in the Options window
 #. tooltip of "Mark downloaded files as coming from the internet" on Linux
 #, machine
@@ -2769,6 +2792,7 @@
 #. a promise in the helpers window: the helpers are free, official and checked
 #, machine
 	Free, official and checked	免费、官方、已验证
+	Free: {size}	可用空间：{size}
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	French Guiana	法属圭亚那
@@ -3053,9 +3077,11 @@
 #. Link grabber check box, ticked when it opens: the pictures shown on the browser's page (its images, not links to pictures), which "Download all links" sends with the links, are not shown
 #, machine
 	Hide images located on this web page	隐藏此网页上的图片
+	Hide Others	隐藏其他应用
 #. button in a download's progress window
 #, machine
 	Hide tab	隐藏选项卡
+	Hide the Dock icon when closing the main window	关闭主窗口时隐藏程序坞图标
 #. text in a download's progress window; text in standard windows
 #. tooltip of a button in a download's progress window: hides the window to the notification area (system tray); the download goes on
 #, machine
@@ -3064,6 +3090,7 @@
 #. Link grabber check box (IDM's "Hide HTML files"): links to web pages are not shown
 #, machine
 	Hide web pages	隐藏网页
+	Hide {app}	隐藏 {app}
 #. text in phonebrowser.rs
 #. the phone's browser's menu: the pages seen
 #, machine
@@ -3086,6 +3113,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Hong Kong	香港
+	Hours	小时
 #. text in phoneoptions.rs
 #. a unit after a number of hours
 #, machine
@@ -3199,6 +3227,7 @@
 #. {n} = a number (keep the braces as they are)
 #, machine
 	In this queue ({n})	在此队列中 ({n})
+	Incoming connections	传入连接
 #. text in standard windows
 #. a spin box's arrow, for screen readers: one more
 #, machine
@@ -3485,6 +3514,7 @@
 #. Add trackers: under the box
 #, machine
 	Kept with the torrent, after the trackers it has.	随种子保存，排在现有 Tracker 之后。
+	Keyboard shortcut	键盘快捷键
 #. window title in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #, machine
 	Keyboard shortcuts	键盘快捷键
@@ -3546,6 +3576,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Latvia	拉脱维亚
+	Launch at login	登录时启动
 #. text in the Options window
 #, machine
 	Launch Mister Download Manager on startup	开机时运行 Mister Download Manager
@@ -3688,6 +3719,7 @@
 #. {n} = a number (keep the braces as they are)
 #, machine
 	Loaded, {n} rules	已加载 {n} 条规则
+	Loading torrent files...	正在读取种子文件...
 #. text in the Add torrent window
 #. where a magnet's peers came from: computers on your own network; {peers} = "3 peers"
 #, machine
@@ -3966,6 +3998,7 @@
 #. how far a download's server is, by its round trip (60 to 150 ms)
 #, machine
 	medium	中
+	Megabytes	兆字节 (MB)
 #. text in phonebrowser.rs
 #. the phone's browser: a button, its menu
 #, machine
@@ -4006,6 +4039,7 @@
 #. a window's title-bar button: minimizes the window
 #, machine
 	Minimize	最小化
+	Minimize to the menu bar	最小化到菜单栏
 #. text in the Options window
 #. checkbox: the Minimize button hides MDM's windows to the notification area (system tray) instead of the taskbar
 #, machine
@@ -4290,6 +4324,7 @@
 #. the phone's Settings → Connection: the section of the User-Agent, the DNS, the proxy, the sites' logins and rules, the accounts
 #, machine
 	Network	网络
+	Network adapter	网络适配器
 #. text in the Options window
 #, machine
 	Network adapter:	网络适配器：
@@ -4980,6 +5015,7 @@
 #. step 1 of turning on the Safari extension
 #, machine
 	Open Safari.	打开 Safari。
+	Open Settings	打开设置
 #. text in phone.rs
 #. the phone's empty list: a button that opens the app's browser
 #, machine
@@ -5209,6 +5245,7 @@
 #. the phone's empty Unfinished filter: under its title
 #, machine
 	Paused and waiting downloads show here.	已暂停和等待中的下载会显示在此处。
+	Peer discovery and proxy	节点发现与代理
 #. text in phonetorrent.rs; text in a download's progress window
 #. tab title: the other computers sharing the torrent
 #, machine
@@ -5349,6 +5386,8 @@
 #. page title in the Options window
 #, machine
 	Proxy / socks configuration	代理/SOCKS 配置
+	Proxy authentication	代理身份验证
+	Proxy mode	代理模式
 #. text in phoneoptions.rs
 #. the phone's Settings → Proxy / Socks: the manual proxy's address and port (and its login)
 #, machine
@@ -5400,6 +5439,7 @@
 #. {n} = a number (keep the braces as they are)
 #, machine
 	Queue # {n}	队列 # {n}
+	Queue and resume	队列与续传
 #. text in the Options window
 #, machine
 	Queue processing started	队列处理已开始
@@ -5422,6 +5462,7 @@
 #. choice in Download video's Part: cut where the video has a keyframe, the streams copied as they are (fast; it may start a little before From)
 #, machine
 	Quick cut, at keyframes	快速剪切，在关键帧处
+	Quit {app}	退出 {app}
 #. text in the Options window
 #. Options → Sites Logins → Cookies for video sites: a note under the choices
 #, machine
@@ -5477,6 +5518,7 @@
 #. {error} = an error message (keep the braces as they are)
 #, machine
 	Recheck failed: {error}	重新校验失败：{error}
+	Record shortcut…	录制快捷键…
 #. text in a download's progress window
 #. a live stream's status: yt-dlp records it (it shows no progress, only the size so far)
 #. the trailing ... means it is still going on: keep it
@@ -5663,6 +5705,7 @@
 #. button: check for updates again
 #, machine
 	Retry	重试
+	Retry using the browser’s proxy	失败时使用浏览器代理重试
 #. text in phone.rs
 #. a failed download's own button in the phone's list; {name} its file's name
 #. {name} = a file name (keep the braces as they are)
@@ -5736,6 +5779,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	San Marino	圣马力诺
+	SAN: {san}	主题备用名称（SAN）：{san}
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Sao Tome and Principe	圣多美和普林西比
@@ -5834,6 +5878,7 @@
 #. window title when a server's HTTPS certificate is refused
 #, machine
 	Security Alert	安全警报
+	Seeding	做种
 #. text in preview.rs
 #. the preview pane when no download is selected, under its title
 #, machine
@@ -5942,6 +5987,7 @@
 #. text in the Options window; text in phoneoptions.rs
 #, machine
 	Service:	服务：
+	Services	服务
 #. text in phonekit.rs
 #. the phone's time picker (a part of a video): its button that sets the time picked
 #, machine
@@ -5981,6 +6027,7 @@
 #. the trailing ... means it opens a window: keep it
 #, machine
 	Settings...	设置...
+	Settings…	设置…
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Seychelles	塞舌尔
@@ -6068,6 +6115,7 @@
 #. checkbox in the Options window
 #, machine
 	Show a download button over videos in browsers	在浏览器视频上显示下载按钮
+	Show All	显示全部应用
 #. button in the download list
 #, machine
 	Show all	显示全部
@@ -6084,6 +6132,7 @@
 #. text in the Options window
 #, machine
 	Show download progress dialog when a download starts	下载开始时显示下载进度对话框
+	Show downloads when the menu bar icon is clicked	点按菜单栏图标时显示下载
 #. text in the Options window
 #. checkbox: a click on MDM's icon in the notification area (system tray) shows a small panel over it with the downloads now running, their progress, Pause and Cancel; unticked, the click shows or hides the main window
 #, machine
@@ -6116,9 +6165,11 @@
 #. option (radio button) in the Options window
 #, machine
 	Show normally	正常显示
+	Show or hide the main window	显示或隐藏主窗口
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #, machine
 	Show or hide the preview pane	显示或隐藏预览窗格
+	Show or hide the sidebar	显示或隐藏侧栏
 #. checkbox in the Options window
 #, machine
 	Show queue selection panel on closing batch download dialogs	关闭批量下载对话框时显示队列选择面板
@@ -6225,6 +6276,8 @@
 #. column title: site name and port
 #, machine
 	Site	站点
+	Site connection limits	站点连接数限制
+	Site Logins	站点登录
 #. text in phoneoptions.rs; text in phonesettings.rs
 #. the phone's Settings → Connection: a row opening the logins saved for sites
 #, machine
@@ -6476,6 +6529,7 @@
 #. text in a download's progress window
 #, machine
 	Start positions and download progress by connections	各连接的起始位置和下载进度
+	Start schedule	启动时间
 #. checkbox in a dialog box; text in a dialog box
 #, machine
 	Start the queue now	立即启动队列
@@ -6566,6 +6620,7 @@
 #. the phone's Settings → Torrents: a switch; the sharing time is under it
 #, machine
 	Stop after a sharing time	做种一段时间后停止
+	Stop and completion	停止与完成操作
 #. text in a download's progress window
 #. button in the progress window of a download that never ends by itself (an internet radio, a camera feed: no size, can't be resumed): stop it and keep what has arrived as the finished file
 #, machine
@@ -6834,6 +6889,7 @@
 #. text in the Download video window
 #, machine
 	The best qualities, MP3, Opus and FLAC need ffmpeg (about 7 MB).	最佳音质（MP3、Opus 和 FLAC）需要 ffmpeg（约 7 MB）。
+	The best qualities, MP3, Opus and FLAC need ffmpeg, which MDM has no copy of for 32-bit Windows: choose your own with Helpers...	最高画质以及 MP3、Opus 和 FLAC 格式需要 ffmpeg。MDM 未附带 32 位 Windows 版 ffmpeg，可在“辅助工具”中选择本机版本。
 #. text in the Download video window
 #. in Download video, on macOS and Linux (no button: the system installs it)
 #, machine
@@ -7038,6 +7094,8 @@
 #. {algorithm} = a checksum algorithm such as "SHA-256" (keep the braces as they are)
 #, machine
 	The file matches ({algorithm})	文件校验和匹配（{algorithm}）
+	The file name is too long for this folder: shorten it	文件名超出此文件夹支持的长度，请缩短文件名。
+	The file name is too long for this folder: shorten it by {count} characters	文件名超出此文件夹支持的长度，请缩短 {count} 个字符。
 #. text in errors.rs
 #. why a download failed on Linux or macOS (#1102): the file name is longer than the system allows ({limit} bytes, 255; a letter can take several bytes), counting the temporary files saved beside the file while it downloads. {path} = the path
 #, machine
@@ -7106,6 +7164,7 @@
 #. reason shown on the Rename box when the entered name exceeds the length limit
 #, machine
 	The name is too long	名称过长
+	The name is too long for this folder	名称超出此文件夹支持的长度。
 #. text in errors.rs; text in torrent downloads
 #. an error: the network adapter chosen in Options (a VPN's, usually) is off or gone; {adapter} its name
 #, machine
@@ -7413,6 +7472,7 @@
 #. why a download's file could not be moved to another drive (after "The file could not be moved: "); {needed} and {free} are sizes ("1.2 GB")
 #, machine
 	there isn't enough free space there ({needed} needed, {free} free)	可用空间不足（需要 {needed}，可用 {free}）
+	There isn't enough free space there: {needed} needed, {free} free. Choose another folder, or use Download Later and start it once there is room.	可用空间不足。需要 {needed}，剩余 {free}。请选择其他文件夹，或选择“稍后下载”，等空间充足后再开始。
 #. text in a download's progress window
 #, machine
 	These settings are unavailable when "Show download complete dialog" is turned on	启用“显示下载完成对话框”后，这些设置不可用
@@ -7763,6 +7823,7 @@
 #. title of the separate window listing a torrent's files
 #, machine
 	Torrent files	种子文件
+	Torrent files could not be read.	无法读取种子文件。
 #. message or event log entry in the main window; text in phonesettings.rs; window title in the Add torrent window; text in the Add torrent window
 #, machine
 	Torrent settings	种子设置
@@ -7786,7 +7847,7 @@
 #. text in a download's progress window
 #. column title: a server that lists the peers
 #, machine
-	Tracker	Tracker
+	Tracker	Tracker 服务器
 #. text in the Add torrent window
 #, machine
 	Tracker address	Tracker 地址
@@ -7794,6 +7855,7 @@
 #. tab title: the servers that list the peers
 #, machine
 	Trackers	Tracker
+	Trackers and filters	Tracker 与过滤
 #. text in the Add torrent window
 #. Add trackers: above the box; {name} is the torrent's name
 #. {name} = a file name (keep the braces as they are)
@@ -8432,7 +8494,7 @@
 #. value in a column's filter list in the download list
 #. where a download comes from: Web (web or FTP server) or Torrent (BitTorrent)
 #, machine
-	Web	Web
+	Web	网页
 #. text in preview.rs
 #. label in the preview pane: the web page the download was found on
 #, machine
@@ -8499,6 +8561,7 @@
 #. text in the Batch download window
 #, machine
 	Wildcard size	通配符大小
+	Window	窗口
 #. text in the Scheduler window
 #. the Scheduler, under "Wake the computer to run this queue" (Windows): "Allow wake timers" is on when plugged in, off on battery
 #, machine
@@ -8506,6 +8569,7 @@
 #. text in the Options window
 #. Options → General → Shortcut to show or hide window: shown in the disabled shortcut box on Linux (#558)
 	Windows and macOS	Windows 和 macOS
+	Windows and menu bar	窗口与菜单栏
 #. text in the Options window
 #. tooltip of "Mark downloaded files as coming from the internet" on Windows
 #, machine
@@ -8718,6 +8782,7 @@
 #. \\n starts a new line: break lines where they fit the translation
 #, machine
 	ZIP, 7Z, RAR, TAR, GZ and XZ; a split archive (.part1.rar, .7z.001) once\nevery volume is in. A file there already is kept: the new one is numbered.	ZIP、7Z、RAR、TAR、GZ 和 XZ；拆分压缩包（.part1.rar、.7z.001）仅在\n所有分卷到齐后处理。已存在的文件保留，新文件自动编号。
+	Zoom	缩放
 #. text in the Options window
 #. Options → Network adapter: an adapter with no address now (a VPN switched off, a cable out); {adapter} its name
 #, machine
@@ -8791,6 +8856,7 @@
 #. a kind of file, by its extension: {ext} = "ZIP", "PDF"…
 #, machine
 	{ext} File	{ext} 文件
+	{file} can't be previewed on this drive.	无法在此驱动器上预览 {file}。
 #. text in the main window's messages (deleting downloads' files); text in torrent downloads
 #. a message: a deleted download's file stayed on the disk; {file} = its name
 #. error dialog when a torrent's files could not be deleted; {file} is the download's name, {error} why
@@ -8820,6 +8886,7 @@
 #. {size} = a file size such as "4.2 MB" (keep the braces as they are)
 #, machine
 	{file} is too large to be a list of addresses ({size}). Import reads text files, web pages and .ef2 exports of up to {limit}.	{file}（{size}）过大，无法作为地址列表。导入功能可读取大小不超过 {limit} 的文本文件、网页和 .ef2 导出文件。
+	{file} isn't there: nothing of it is on the disk yet.	磁盘上还没有 {file} 可用的数据。
 #. text in phonesystem.rs
 #. the phone's dialog: {file} leaves the queue but stays in the downloads
 #, machine
@@ -10481,11 +10548,13 @@ menu	&Undo	撤销(&U)
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 menu	&Video downloads	视频下载(&V)
+menu	&Wayland	Wayland(&W)
 #. menu command in the main window
 #. View menu: submenu choosing the window system MDM's windows use on Linux (X11 through XWayland, or Wayland)
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 menu	&Window system	窗口系统(&W)
+menu	&X11 (XWayland)	X11（XWayland）(&X)
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
@@ -10690,9 +10759,11 @@ menu	Extract	解压
 #. the trailing ... means it opens a window: keep it
 #, machine
 menu	Files...	文件...
+menu	Find	查找
 #. menu command in the main window
 #, machine
 menu	Find (Ctrl-F)	查找 (Ctrl-F)
+menu	Find Next	查找下一个
 #. menu command in the main window
 #, machine
 menu	Find Next (F3)	查找下一个 (F3)
@@ -10767,6 +10838,7 @@ menu	Metro	Metro
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 menu	Mister Download Manager &Home Page	Mister Download Manager 主页(&H)
+menu	Move / Rename...	移动或重命名...
 #. menu command in the main window
 #, machine
 menu	Move/Rename (Ctrl-M)	移动/重命名 (Ctrl-M)
@@ -10834,6 +10906,7 @@ menu	OpenGL's last start ended before its first frame	OpenGL 的上次启动在�
 #. the trailing ... means it opens a window: keep it
 #, machine
 menu	Pair a device...	配对设备...
+menu	Preview	预览
 #. menu command in the main window; menu command in phonedl.rs; menu command in a download's progress window
 #. what double-clicking a download does — noun: show its properties
 #. noun: opens the download's Properties window
@@ -10901,6 +10974,7 @@ menu	Schedule	计划任务
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 menu	Select &all	全选(&A)
+menu	Select all	全选
 #. menu command in the main window
 #. right-click menu: the submenu of the paired MDMs (a phone, another computer) a download can be sent to
 #, machine
@@ -11034,6 +11108,7 @@ toolbar	Add URL	添加 URL
 toolbar	Delete	删除
 #. toolbar button in the main window
 toolbar	Delete Completed	删除已完成任务
+toolbar	Find	查找
 #. toolbar button in the main window
 #. plural noun: opens the Options window (settings)
 toolbar	Options	选项

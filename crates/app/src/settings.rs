@@ -724,7 +724,7 @@ impl Default for Settings {
             window: None,
             window_maximized: false,
             show_categories: true,
-            branches: [true, false, false, false],
+            branches: [cfg!(not(target_os = "macos")), false, false, false],
             preview_pane: false,
             preview_width: crate::preview::DEFAULT_WIDTH,
             view: None,

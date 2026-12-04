@@ -402,6 +402,9 @@ impl Scheduler {
     ) -> Outcome<()> {
         let p = ui.painter().clone();
         let phone = crate::app::phone::active(ui.ctx());
+        let mac = crate::chrome::mac_layout(ui.ctx());
+        let footer_y = if mac { 430.0 + DY } else { 432.0 + DY };
+        let footer_height = if mac { 28.0 } else { 21.0 };
 
         // ---- left pane ----------------------------------------------------------------
         let clock = r(o, 11.0, 7.0, 32.0, 32.0);
@@ -445,8 +448,8 @@ impl Scheduler {
             )
         } else {
             (
-                r(o, row[0].0, 432.0 + DY, row[0].1, 21.0),
-                r(o, row[1].0, 432.0 + DY, row[1].1, 21.0),
+                r(o, row[0].0, footer_y, row[0].1, footer_height),
+                r(o, row[1].0, footer_y, row[1].1, footer_height),
             )
         };
         let new_queue =
@@ -491,7 +494,11 @@ impl Scheduler {
             let w = winui::text_width(&p, &name);
             let (rect, cut) = winui::text_fit(
                 &p,
-                (o.x + 412.0 - w / 2.0).max(o.x + 203.0).round(),
+                if mac {
+                    o.x + 226.0
+                } else {
+                    (o.x + 412.0 - w / 2.0).max(o.x + 203.0).round()
+                },
                 o.y + 15.0,
                 &name,
                 LIGHT_TEXT(),
@@ -514,10 +521,27 @@ impl Scheduler {
                 },
             ];
             let current = if self.tab == Tab::Schedule { 0 } else { 1 };
-            if let Some(t) =
+            let chosen = if mac {
+                let mut active = current;
+                let bar = r(o, 225.0, 23.0, 410.0, 31.0);
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(bar)
+                        .id_salt("mac-queue-tabs"),
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().interact_size.y = 27.0;
+                            for (i, tab) in tabs.iter().enumerate() {
+                                ui.selectable_value(&mut active, i, crate::i18n::t(tab.label));
+                            }
+                        });
+                    },
+                );
+                (active != current).then_some(active)
+            } else {
                 winui::tabs_light(ui, o, r(o, 213.0, 23.0, 428.0, 403.0 + DY), &tabs, current)
-                    .or(winui::tab_keys(ui, 2, current))
-            {
+            };
+            if let Some(t) = chosen.or(winui::tab_keys(ui, 2, current)) {
                 self.tab = if t == 0 { Tab::Schedule } else { Tab::Files };
             }
             match self.tab {
@@ -546,7 +570,7 @@ impl Scheduler {
         let btn = |ui: &mut Ui, k: usize, label: &str, kind: ButtonKind| {
             let at = match &big {
                 Some(b) => b[k - 2],
-                None => r(o, row[k].0, 432.0 + DY, row[k].1, 21.0),
+                None => r(o, row[k].0, footer_y, row[k].1, footer_height),
             };
             winui::button_light(ui, at, label, kind, false).clicked()
         };
@@ -670,13 +694,63 @@ impl Scheduler {
     }
 
     fn schedule_page(&mut self, ui: &mut Ui, o: Pos2, wake_error: Option<&str>) {
+        if crate::chrome::mac_layout(ui.ctx()) {
+            self.mac_schedule_page(ui, o, wake_error);
+        } else {
+            self.schedule_start(ui, o, wake_error, false);
+            self.schedule_end(ui, o, false);
+        }
+    }
+
+    fn mac_schedule_page(&mut self, ui: &mut Ui, o: Pos2, wake_error: Option<&str>) {
+        use crate::i18n::t;
+        use crate::options::mac_settings_group as group;
+        let id = egui::Id::unique("mac-schedule-pane");
+        if crate::dialogs::window_was_gone(ui.ctx(), id.with("last-seen")) {
+            ui.ctx().data_mut(|d| d.remove::<bool>(id));
+        }
+        let mut finish = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        let bar = r(o, 225.0, 62.0, 409.0, 30.0);
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(bar)
+                .id_salt("mac-schedule-tabs"),
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = 28.0;
+                    ui.selectable_value(&mut finish, false, t("Start schedule"));
+                    ui.selectable_value(&mut finish, true, t("Stop and completion"));
+                });
+            },
+        );
+        ui.ctx().data_mut(|d| d.insert_temp(id, finish));
+        crate::dialogs::mac_form(
+            ui,
+            r(o, 225.0, 103.0, 413.0, 310.0 + DY),
+            ("schedule", finish),
+            |ui| {
+                group(ui, "", |ui| {
+                    let size = vec2(ui.available_width(), if finish { 284.0 } else { 270.0 });
+                    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                    if finish {
+                        self.schedule_end(ui, rect.min - vec2(228.0, 236.0 + DY), true);
+                    } else {
+                        self.schedule_start(ui, rect.min - vec2(228.0, 45.0), wake_error, true);
+                    }
+                });
+            },
+        );
+    }
+
+    fn schedule_start(&mut self, ui: &mut Ui, o: Pos2, wake_error: Option<&str>, mac: bool) {
         let p = ui.painter().clone();
         let sync = self.queues[self.selected].sync;
         let f = &mut self.forms[self.selected];
-        let at = |x: f32, y: f32| o + vec2(x, y);
+        let y = |y: f32| if mac { y + (y - 50.0) * 0.25 } else { y };
+        let at = |x: f32, row: f32| o + vec2(x, y(row));
         winui::radio_light(ui, at(228.0, 51.0), !sync, "One-time downloading", !sync);
         winui::radio_light(ui, at(429.0, 51.0), sync, "Periodic synchronization", sync);
-        winui::etched_h(&p, o.x + 228.0, o.y + 71.0, 399.0);
+        winui::etched_h(&p, o.x + 228.0, o.y + y(71.0), 399.0);
         winui::checkbox_light(
             ui,
             at(228.0, 79.0),
@@ -684,7 +758,7 @@ impl Scheduler {
             "Start download on Mister Download Manager startup",
             true,
         );
-        winui::etched_h(&p, o.x + 228.0, o.y + 99.0, 399.0);
+        winui::etched_h(&p, o.x + 228.0, o.y + y(99.0), 399.0);
         // A box after a caption starts where IDM has it, or after a longer translated caption,
         // as far as the page allows (`last`: its rightmost start); the caption ends in "..."
         // before it when even that is not enough.
@@ -704,7 +778,7 @@ impl Scheduler {
         let on = f.start_at_on;
         time_picker(
             ui,
-            r(o, start_x, 108.0, 89.0, 24.0),
+            r(o, start_x, y(108.0), 89.0, 24.0),
             &mut f.start_at,
             on,
             "start-at",
@@ -724,7 +798,7 @@ impl Scheduler {
         }
         date_picker(
             ui,
-            r(o, date_x, 141.0, 188.0, 24.0),
+            r(o, date_x, y(141.0), 188.0, 24.0),
             &mut f.date,
             on && f.once,
             "once-at",
@@ -759,7 +833,7 @@ impl Scheduler {
             (WEEKDAYS[5], 420.0, 205.0),
             (WEEKDAYS[6], 531.0, 173.0),
         ];
-        for (i, (day, x, y)) in days.iter().enumerate() {
+        for (i, (day, x, row)) in days.iter().enumerate() {
             // A long day name stops before the next column.
             let next = match *x as i32 {
                 310 => Some(o.x + 420.0 + shift),
@@ -768,7 +842,7 @@ impl Scheduler {
             };
             winui::checkbox_light_until(
                 ui,
-                at(*x + shift, *y),
+                at(*x + shift, *row),
                 &mut f.days[i],
                 day,
                 on && !f.once,
@@ -781,14 +855,20 @@ impl Scheduler {
             let (bad, rc, why) = if f.once {
                 (
                     f.date < today,
-                    r(o, date_x, 141.0, 188.0, 24.0),
+                    r(o, date_x, y(141.0), 188.0, 24.0),
                     // i18n: tooltip on the Scheduler's date when it is in the past
                     "This date has passed: the queue will not start",
                 )
             } else {
                 (
                     !f.days.iter().any(|d| *d),
-                    r(o, 306.0 + shift, 169.0, 321.0 - shift, 54.0),
+                    r(
+                        o,
+                        306.0 + shift,
+                        y(169.0),
+                        321.0 - shift,
+                        if mac { 66.0 } else { 54.0 },
+                    ),
                     // i18n: tooltip on the Scheduler's weekdays when none is ticked
                     "No day is ticked: the queue will not start",
                 )
@@ -803,9 +883,28 @@ impl Scheduler {
                 .on_hover_text(crate::i18n::t(why));
             }
         }
-        self.wake_row(ui, o, wake_error);
+        let wake_offset = if mac { 40.0 } else { 0.0 };
+        self.wake_row(ui, o + vec2(0.0, wake_offset), wake_error);
+    }
+
+    fn schedule_end(&mut self, ui: &mut Ui, o: Pos2, mac: bool) {
+        let p = ui.painter().clone();
+        let y = |row: f32| {
+            if mac {
+                row + (row - (238.0 + DY)) * 0.38
+            } else {
+                row
+            }
+        };
+        let at = |x: f32, row: f32| o + vec2(x, y(row));
+        let after = |glyph_x: f32, caption: &str, base: f32, last: f32| {
+            let end = glyph_x + 16.0 + winui::text_width(&p, crate::i18n::t(caption)).ceil() + 6.0;
+            end.clamp(base, last.max(base))
+        };
         let f = &mut self.forms[self.selected];
-        winui::etched_h(&p, o.x + 229.0, o.y + 227.0 + DY, 398.0);
+        if !mac {
+            winui::etched_h(&p, o.x + 229.0, o.y + 227.0 + DY, 398.0);
+        }
         let stop_x = after(229.0, "Stop download at", 384.0, 627.0 - 89.0);
         winui::checkbox_light_until(
             ui,
@@ -817,7 +916,7 @@ impl Scheduler {
         );
         time_picker(
             ui,
-            r(o, stop_x, 238.0 + DY, 89.0, 23.0),
+            r(o, stop_x, y(238.0 + DY), 89.0, 23.0),
             &mut f.stop_at,
             f.stop_at_on,
             "stop-at",
@@ -834,14 +933,14 @@ impl Scheduler {
         );
         winui::number_field(
             ui,
-            r(o, 541.0, 260.0 + DY, 48.0, 23.0),
+            r(o, 541.0, y(260.0 + DY), 48.0, 23.0),
             &mut f.retries,
             1,
             9999,
             f.retries_on,
             LIGHT_PAGE(),
         );
-        winui::etched_h(&p, o.x + 229.0, o.y + 290.0 + DY, 398.0);
+        winui::etched_h(&p, o.x + 229.0, o.y + y(290.0 + DY), 398.0);
         winui::checkbox_light(
             ui,
             at(228.0, 300.0 + DY),
@@ -851,7 +950,7 @@ impl Scheduler {
         );
         winui::edit_light_on(
             ui,
-            r(o, 228.0, 318.0 + DY, 356.0, 23.0),
+            r(o, 228.0, y(318.0 + DY), 356.0, 23.0),
             &mut f.open_file,
             f.open_on,
             false,
@@ -859,7 +958,7 @@ impl Scheduler {
         );
         let browse = winui::button_light(
             ui,
-            r(o, 592.0, 319.0 + DY, 21.0, 21.0),
+            r(o, 592.0, y(319.0 + DY), 21.0, 21.0),
             "...",
             if f.open_on {
                 ButtonKind::Normal
@@ -879,14 +978,16 @@ impl Scheduler {
             f.open_file = path.display().to_string();
         }
         // Dial-up is hung up through Windows' rasdial; macOS and Linux have no such command.
-        let hang_up = winui::checkbox_light(
-            ui,
-            at(228.0, 348.0 + DY),
-            &mut f.hang_up,
-            "Hang up modem when done",
-            cfg!(windows),
-        );
-        winui::why_disabled(hang_up, !cfg!(windows), crate::progress::NO_DIAL_UP);
+        if !mac {
+            let hang_up = winui::checkbox_light(
+                ui,
+                at(228.0, 348.0 + DY),
+                &mut f.hang_up,
+                "Hang up modem when done",
+                cfg!(windows),
+            );
+            winui::why_disabled(hang_up, !cfg!(windows), crate::progress::NO_DIAL_UP);
+        }
         winui::checkbox_light(
             ui,
             at(228.0, 366.0 + DY),
@@ -910,7 +1011,7 @@ impl Scheduler {
         );
         if let Some(i) = winui::combo_light(
             ui,
-            r(o, turn_off_x, 383.0 + DY, turn_off_w, 21.0),
+            r(o, turn_off_x, y(383.0 + DY), turn_off_w, 21.0),
             &TurnOff::LABELS,
             f.turn_off,
             f.turn_off_on,

@@ -382,6 +382,7 @@ pub fn menubar_next(open: Option<usize>, event: MenuBarEvent) -> Option<usize> {
 // ---- popup menus ---------------------------------------------------------------------------
 
 #[derive(Clone)]
+#[cfg_attr(target_os = "macos", derive(PartialEq))]
 pub enum MenuEntry<C> {
     /// Label (with `&` before the mnemonic letter), command, enabled, checked.
     Item(&'static str, C, bool, bool),
@@ -445,6 +446,38 @@ pub(crate) fn plain(label: &str) -> (String, Option<usize>) {
         }
     }
     (out, mnemonic)
+}
+
+/// Catalogs for CJK languages usually put a Windows mnemonic in parentheses at the end.
+pub(crate) fn mac_menu_label(label: &str) -> String {
+    for (open, close) in [("(&", ')'), ("（&", '）')] {
+        if let Some((prefix, tail)) = label.rsplit_once(open)
+            && let Some((key, suffix)) = tail.split_once(close)
+            && key.chars().count() == 1
+            && key.chars().all(char::is_alphabetic)
+            && matches!(suffix.trim(), "" | "..." | "…")
+        {
+            return format!("{}{}", plain(prefix.trim_end()).0, suffix);
+        }
+    }
+    plain(label).0
+}
+
+#[test]
+fn mac_menu_hides_parenthesized_access_keys() {
+    assert_eq!(mac_menu_label("打开(&O)..."), "打开...");
+    assert_eq!(mac_menu_label("选项（&P）…"), "选项…");
+    assert_eq!(mac_menu_label("队列 (HD)"), "队列 (HD)");
+    assert_eq!(mac_menu_label("Tom && Jerry"), "Tom & Jerry");
+}
+
+fn drawn_menu_label(ctx: &egui::Context, label: &str) -> (String, Option<usize>) {
+    let label = crate::i18n::tc("menu", label);
+    if mac_layout(ctx) {
+        (mac_menu_label(label), None)
+    } else {
+        plain(label)
+    }
 }
 
 /// The access key of `label`: the letter after its `&`, in lower case (None without one). An
@@ -593,7 +626,7 @@ fn mirror_for_screen_readers<C>(
                 MenuEntry::Sub(l, en, _) => (*l, *en, false),
                 MenuEntry::Sep => continue,
             };
-            let (t, _) = plain(crate::i18n::tc("menu", label));
+            let (t, _) = drawn_menu_label(ui.ctx(), label);
             // Its shortcut is said with its name ("Add new download Ctrl+N"), spelled as the
             // menu draws it in its own column, where a reader cannot reach it (#1190).
             let t = match e {
@@ -2012,7 +2045,7 @@ fn popup_level_in<C: Clone>(
             } else {
                 TEXT_DISABLED_MENU()
             };
-            let (t, mn) = plain(crate::i18n::tc("menu", label));
+            let (t, mn) = drawn_menu_label(ui.ctx(), label);
             let keys = match e {
                 MenuEntry::Item(_, c, ..) | MenuEntry::Radio(_, c, ..) => hint(c),
                 _ => None,
@@ -2286,6 +2319,135 @@ pub enum ToolbarEvent {
 /// Client y where the panes (Categories, list) start: below the toolbar band, in both modes.
 pub fn pane_top() -> f32 {
     70.0
+}
+
+pub fn mac_layout(ctx: &egui::Context) -> bool {
+    cfg!(target_os = "macos")
+        && ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("mac-app-menu"))) == Some(true)
+}
+
+pub fn content_top(ctx: &egui::Context) -> f32 {
+    if mac_layout(ctx) {
+        46.0
+    } else {
+        MENU_H + pane_top()
+    }
+}
+
+/// The macOS toolbar groups the sidebar toggle, transfer commands, and utilities.
+pub fn mac_toolbar(
+    ui: &mut Ui,
+    o: Pos2,
+    width: f32,
+    tools: &[(Icon, &str, bool, Option<bool>)],
+    keys: Option<usize>,
+) -> Option<ToolbarEvent> {
+    let p = ui.painter().clone();
+    let c = crate::theme::colors();
+    let height = content_top(ui.ctx());
+    let band = Rect::from_min_size(o, vec2(width, height));
+    p.rect_filled(band, 0.0, c.window);
+    winui::fill_l(
+        &p,
+        o.x,
+        band.bottom() - 1.0,
+        band.right() - 1.0,
+        band.bottom() - 1.0,
+        c.header_line,
+    );
+    let bar = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(band)
+            .accessibility_role(egui::Role::Toolbar),
+    );
+    ui.ctx().accesskit_node_builder(bar.unique_id(), |n| {
+        n.set_label(crate::i18n::tc("menu", "Toolbar"));
+    });
+    let mut event = None;
+    let mut x = o.x + 12.0;
+    for (i, &(icon, label, enabled, on)) in tools.iter().enumerate() {
+        if i == 1 {
+            x += 12.0;
+        }
+        if i == tools.len() - 2 {
+            x = x.max(band.right() - 84.0);
+        }
+        let dropdown = icon == Icon::AddTorrent;
+        let w = if dropdown { 56.0 } else { 34.0 };
+        let rc = winui::rect(Rect::from_min_size(pos2(x, o.y + 7.0), vec2(w, 32.0)));
+        let at = pos2(winui::mx(x), rc.bottom() + 2.0);
+        let label = crate::i18n::tc("toolbar", label);
+        let resp = bar
+            .interact(rc, egui::Id::unique(("mac-tool", i)), winui::pointer_only())
+            .on_hover_text(label);
+        winui::expose(&resp, egui::Role::Button, label, enabled, None);
+        if on.is_some() || dropdown {
+            ui.ctx().accesskit_node_builder(resp.id, |n| {
+                use egui::accesskit::{Action, HasPopup, Toggled};
+                if let Some(on) = on {
+                    n.set_toggled(if on { Toggled::True } else { Toggled::False });
+                }
+                if dropdown {
+                    n.set_has_popup(HasPopup::Menu);
+                    n.set_expanded(false);
+                    n.add_action(Action::Expand);
+                }
+            });
+        }
+        if winui::focus_target(ui.ctx(), resp.id) {
+            event = Some(ToolbarEvent::Keys(i));
+        }
+        if enabled && resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if on == Some(true) || resp.hovered() && enabled {
+            let fill = if on == Some(true) || resp.is_pointer_button_down_on() {
+                c.toolbar_pressed
+            } else {
+                c.toolbar_hot
+            };
+            p.rect_filled(rc, 8.0, fill);
+        }
+        let center = pos2(winui::mx(x + 17.0), rc.center().y);
+        icon.image(enabled)
+            .paint_at(ui, Rect::from_center_size(center, vec2(20.0, 20.0)));
+        if dropdown {
+            let center = pos2(winui::mx(x + 43.0), rc.center().y);
+            p.line(
+                vec![
+                    center + vec2(-3.0, -1.5),
+                    center + vec2(0.0, 1.5),
+                    center + vec2(3.0, -1.5),
+                ],
+                Stroke::new(1.4, c.text),
+            );
+        }
+        let expand = dropdown
+            && ui.input(|inp| {
+                inp.has_accesskit_action_request(resp.id, egui::accesskit::Action::Expand)
+            });
+        if expand || resp.clicked() && enabled {
+            let arrow = dropdown
+                && resp
+                    .interact_pointer_pos()
+                    .is_some_and(|p| winui::mx(p.x) >= x + 32.0);
+            event = Some(if expand || arrow {
+                ToolbarEvent::Drop(i, at)
+            } else {
+                ToolbarEvent::Click(i)
+            });
+        }
+        if keys == Some(i) {
+            winui::keys_with(ui.ctx(), resp.id);
+            winui::focus_ring_round(&p, rc, 8.0);
+            if event.is_none() {
+                event =
+                    ui.input_mut(|inp| toolbar_keys(inp, i, tools.len(), enabled, dropdown, at));
+            }
+        }
+        x += w + 4.0;
+    }
+    event
 }
 
 /// The main toolbar: `buttons` (icon, English label, enabled), `toggle` a toggle button at its
@@ -2703,6 +2865,17 @@ pub fn side_pane(
 ) -> bool {
     let p = ui.painter();
     let frame = winui::rect(Rect::from_min_max(pos2(left, top), pos2(right, bottom)));
+    if mac_layout(ui.ctx()) {
+        let c = crate::theme::colors();
+        p.rect_filled(frame, 9.0, c.tree);
+        let font = winui::tahoma_bold();
+        let label = winui::ellipsize(p, &font, caption, right - left - 20.0);
+        let drawn = text_font(p, font, left + 12.0, top + 15.0, &label, c.muted);
+        if label != caption {
+            winui::full_on_hover(ui, drawn, (key, "caption"), caption);
+        }
+        return false;
+    }
     p.rect_stroke(
         frame,
         0.0,
@@ -2754,7 +2927,9 @@ pub fn categories(
     keys: bool,
 ) -> Option<TreeEvent> {
     let p = ui.painter().clone();
-    let y0 = o.y + pane_top() + MENU_H; // frame top
+    let mac = mac_layout(ui.ctx());
+    let row_h = if mac { 28.0 } else { 16.0 };
+    let y0 = o.y + content_top(ui.ctx()) + if mac { 7.0 } else { 0.0 };
     // i18n: title of the side pane that lists the categories
     let caption = crate::i18n::t("Categories");
     let mut event = None;
@@ -2769,12 +2944,15 @@ pub fn categories(
     ) {
         event = Some(TreeEvent::Close);
     }
-    let tree = Rect::from_min_max(pos2(o.x + 8.0, y0 + 18.0), pos2(right - 3.0, bottom - 9.0));
+    let tree = Rect::from_min_max(
+        pos2(o.x + 8.0, y0 + if mac { 24.0 } else { 18.0 }),
+        pos2(right - 3.0, bottom - 9.0),
+    );
     p.rect_filled(winui::rect(tree), 0.0, TREE_BG());
 
     // Scroll bars (notes/ui-spec/scrollbars.md "Categories tree"): by rows vertically, by
     // pixels horizontally; each shows when the content overflows (Win32 rule).
-    let content_h = rows.len() as f32 * 16.0;
+    let content_h = rows.len() as f32 * row_h;
     let content_w = rows
         .iter()
         .map(|r| {
@@ -2806,9 +2984,9 @@ pub fn categories(
         .ctx()
         .data(|d| d.get_temp::<(f32, f32)>(scroll_id))
         .unwrap_or_default();
-    let page_rows = (area.height() / 16.0).floor().max(1.0);
+    let page_rows = (area.height() / row_h).floor().max(1.0);
     if ui.rect_contains_pointer(winui::rect(tree)) {
-        vpos += winui::wheel_rows(ui, 16.0, page_rows);
+        vpos += winui::wheel_rows(ui, row_h, page_rows);
         hpos -= ui.input(|i| i.smooth_scroll_delta.x);
     }
     // A node newly chosen (the keys, a screen reader) out of view is brought into it: a screen
@@ -2831,7 +3009,7 @@ pub fn categories(
     // Everything below is laid out from a horizontally scrolled origin.
     let o = pos2(o.x - hpos, o.y);
     let tp = p.with_clip_rect(winui::rect(area));
-    let row_top = |k: usize| area.top() + 16.0 * (k as f32 - first_row);
+    let row_top = |k: usize| area.top() + row_h * (k as f32 - first_row);
     // Blank space (registered first, so the rows sit above it): the selected node's menu, at
     // the pointer (IDM places it beside the node; user decision: at the pointer).
     let blank = ui.interact(
@@ -2868,7 +3046,9 @@ pub fn categories(
     let mut selected_at: Option<(usize, Pos2)> = None;
 
     // Connector dots (#6d6d6d, every other pixel), painted first; expander boxes cover them.
-    let roots: Vec<usize> = (0..rows.len()).filter(|&k| rows[k].level == 0).collect();
+    let roots: Vec<usize> = (0..rows.len())
+        .filter(|&k| !mac && rows[k].level == 0)
+        .collect();
     if let (Some(&first), Some(&last)) = (roots.first(), roots.last()) {
         let mut y = row_top(first);
         while y <= row_top(last) + 8.0 {
@@ -2886,7 +3066,7 @@ pub fn categories(
         }
     }
     for (k, r) in rows.iter().enumerate() {
-        if r.level == 1 {
+        if !mac && r.level == 1 {
             let mut x = o.x + 38.0;
             while x <= o.x + 48.0 {
                 winui::px_l(&tp, x, row_top(k) + 8.0, TREE_LINES());
@@ -2917,79 +3097,143 @@ pub fn categories(
         }
         let icon_x = o.x + if r.level == 0 { 30.0 } else { 49.0 };
         let text_x = o.x + if r.level == 0 { 51.0 } else { 70.0 };
-        let ext = text_width_font(&p, winui::tahoma(), crate::i18n::t(&r.label));
-        if r.selected {
-            // The inactive selection grey behind the label, in both modes (#f0f0f0 on the white
-            // tree could not be seen).
-            winui::fill_l(
-                &tp,
-                text_x - 2.0,
-                top,
-                text_x + ext + 1.0,
-                top + 15.0,
-                winui::SELECTED_INACTIVE(),
-            );
-        }
-        if let Some(open) = r.expander {
-            if crate::theme::colors().tree_chevrons {
-                winui::fill_l(&tp, o.x + 11.0, top, o.x + 26.0, top + 15.0, TREE_BG());
-                chevron(&tp, o.x, top, open, r.selected);
-            } else {
-                // Classic box; nothing opaque around it, so connectors run up to it.
-                expander_box(&tp, o.x, top, open);
-            }
-        }
-        // Icons placed, not mirrored.
-        icons.paint_in(ui, &tp, r.icon.clone(), pos2(icon_x, top));
-        if let Some(name) = r.badge {
-            let rc = winui::rect(Rect::from_min_size(
-                pos2(icon_x + 7.0, top + 7.0),
-                vec2(9.0, 9.0),
-            ));
-            // The check badge from the theme's icon set, where it has one.
-            let themed =
-                name == "tick" && crate::themeicons::paint(ui, &tp, "misc-emblem-ok", rc, true);
-            if !themed && let Some(src) = silk(name) {
-                paint_image(ui, &tp, src, rc);
-            }
-        }
-        text_font(
-            &tp,
-            winui::tahoma(),
-            text_x,
-            top + 11.0,
-            crate::i18n::t(&r.label),
-            TEXT(),
-        );
-        if keys && r.selected {
-            winui::focus_ring(
-                &tp,
-                winui::rect(Rect::from_min_max(
-                    pos2(text_x - 3.0, top),
-                    pos2(text_x + ext + 3.0, top + 16.0),
-                )),
-            );
-        }
-        if let Some(n) = r.count {
-            let count = count_text(n);
-            text_font(
-                &tp,
-                winui::tahoma(),
-                text_x + ext + 5.0,
-                top + 11.0,
-                &count,
-                winui::MUTED(),
-            );
-        }
-
+        let label = crate::i18n::t(&r.label);
+        let font = if mac {
+            egui::FontId::proportional(crate::theme::font_size(13.0))
+        } else {
+            winui::tahoma()
+        };
+        let ext = text_width_font(&p, font.clone(), label);
         let row = winui::rect(
-            Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), 16.0)).intersect(area),
+            Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), row_h)).intersect(area),
         );
         let resp = rows_ui.interact(
             row,
             egui::Id::unique(("tree-row", k)),
             winui::pointer_only(),
         );
+        if mac {
+            let c = crate::theme::colors();
+            let selected = row.shrink2(vec2(5.0, 2.0));
+            if r.selected || resp.hovered() {
+                let fill = if r.selected {
+                    c.selection_inactive
+                } else {
+                    c.toolbar_hot
+                };
+                tp.rect_filled(selected, 7.0, fill);
+            }
+            if keys && r.selected {
+                winui::focus_ring_round(&tp, selected, 7.0);
+            }
+            if let Some(open) = r.expander {
+                chevron(&tp, o.x, top + 6.0, open, r.selected);
+            }
+            let symbol = match &r.icon {
+                IconKey::Themed("cat-all", _) => Icon::PageDownloads,
+                IconKey::Themed("cat-unfinished", _) => Icon::Resume,
+                IconKey::Themed("cat-finished", _) => Icon::HelperChecked,
+                IconKey::Themed("cat-queues", _) | IconKey::Silk("page_white_stack") => {
+                    Icon::Scheduler
+                }
+                _ => Icon::PageFileTypes,
+            };
+            let rc = winui::rect(Rect::from_min_size(
+                pos2(icon_x, top + 6.0),
+                vec2(16.0, 16.0),
+            ));
+            if rc.intersect(row).is_positive() {
+                let image = symbol.image(true);
+                if let Ok(egui::load::TexturePoll::Ready { texture }) =
+                    image.load_for_size(ui.ctx(), rc.size())
+                {
+                    tp.image(
+                        texture.id,
+                        rc,
+                        Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+            }
+            let count = r.count.map(count_text);
+            let count_w = count
+                .as_ref()
+                .map_or(0.0, |count| text_width_font(&tp, font.clone(), count) + 8.0);
+            let end = area.right() - 12.0 - hpos;
+            let shown = winui::ellipsize(&tp, &font, label, end - count_w - text_x);
+            let baseline = top + 17.0;
+            text_font(&tp, font.clone(), text_x, baseline, &shown, c.text);
+            if let Some(count) = count {
+                text_font(&tp, font, end - count_w + 8.0, baseline, &count, c.muted);
+            }
+            if shown != label {
+                resp.clone().on_hover_text(label);
+            }
+        } else {
+            if r.selected {
+                // The inactive selection grey behind the label, in both modes (#f0f0f0 on the white
+                // tree could not be seen).
+                winui::fill_l(
+                    &tp,
+                    text_x - 2.0,
+                    top,
+                    text_x + ext + 1.0,
+                    top + 15.0,
+                    winui::SELECTED_INACTIVE(),
+                );
+            }
+            if let Some(open) = r.expander {
+                if crate::theme::colors().tree_chevrons {
+                    winui::fill_l(&tp, o.x + 11.0, top, o.x + 26.0, top + 15.0, TREE_BG());
+                    chevron(&tp, o.x, top, open, r.selected);
+                } else {
+                    // Classic box; nothing opaque around it, so connectors run up to it.
+                    expander_box(&tp, o.x, top, open);
+                }
+            }
+            // Icons placed, not mirrored.
+            icons.paint_in(ui, &tp, r.icon.clone(), pos2(icon_x, top));
+            if let Some(name) = r.badge {
+                let rc = winui::rect(Rect::from_min_size(
+                    pos2(icon_x + 7.0, top + 7.0),
+                    vec2(9.0, 9.0),
+                ));
+                // The check badge from the theme's icon set, where it has one.
+                let themed =
+                    name == "tick" && crate::themeicons::paint(ui, &tp, "misc-emblem-ok", rc, true);
+                if !themed && let Some(src) = silk(name) {
+                    paint_image(ui, &tp, src, rc);
+                }
+            }
+            text_font(
+                &tp,
+                winui::tahoma(),
+                text_x,
+                top + 11.0,
+                crate::i18n::t(&r.label),
+                TEXT(),
+            );
+            if keys && r.selected {
+                winui::focus_ring(
+                    &tp,
+                    winui::rect(Rect::from_min_max(
+                        pos2(text_x - 3.0, top),
+                        pos2(text_x + ext + 3.0, top + 16.0),
+                    )),
+                );
+            }
+            if let Some(n) = r.count {
+                let count = count_text(n);
+                text_font(
+                    &tp,
+                    winui::tahoma(),
+                    text_x + ext + 5.0,
+                    top + 11.0,
+                    &count,
+                    winui::MUTED(),
+                );
+            }
+        }
         // A tree item: its name (with its count), selected, open or shut, its level; Click
         // selects it (egui's own), Expand / Collapse open and shut it, Show context menu opens
         // its menu.
