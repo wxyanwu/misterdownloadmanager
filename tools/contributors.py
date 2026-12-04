@@ -310,15 +310,15 @@ def refresh_readme() -> int:
     for old in README_AVATARS.glob("*.png"):
         if old.name not in keep:
             old.unlink()
-    readme = ROOT / "README.md"
+    readme = ROOT / "README.en.md"
     text = readme.read_text("utf-8")
     block = readme_block(people)
     pattern = re.compile(re.escape(README_START) + r".*?" + re.escape(README_END), re.S)
     if not pattern.search(text):
-        log("README.md has no contributors block (README_START ... README_END)")
+        log(f"{readme.name} has no contributors block (README_START ... README_END)")
         return 1
     readme.write_text(pattern.sub(lambda _: block, text), "utf-8", newline="\n")
-    print(f"{len(people)} contributors in README.md, avatars in {README_AVATARS.relative_to(ROOT).as_posix()}/")
+    print(f"{len(people)} contributors in {readme.name}, avatars in {README_AVATARS.relative_to(ROOT).as_posix()}/")
     return 0
 
 
@@ -333,7 +333,7 @@ def main() -> int:
     ls.add_argument("--json", action="store_true")
     th = sub.add_parser("thanks", help="the release notes' Thanks to section for a tag")
     th.add_argument("tag")
-    sub.add_parser("readme", help="refresh README.md's contributors and their avatars")
+    sub.add_parser("readme", help="refresh the English README’s contributors and their avatars")
     a = ap.parse_args()
     if a.cmd == "readme":
         return refresh_readme()
