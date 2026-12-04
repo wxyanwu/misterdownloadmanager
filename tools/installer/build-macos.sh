@@ -11,14 +11,28 @@
 # the app and the .dmg: Safari ignores a Developer ID extension that isn't.
 # Needs: macOS with Xcode's command line tools (swiftc), rustup, pwsh (the extension).
 #   tools/installer/build-macos.sh [--no-build]
+# MDM_MACOS_ARCH=arm64 or x86_64 limits the build to that processor. With --no-build,
+# MDM_MACOS_PROGRAM_DIR points to its compiled programs. MDM_MACOS_SKIP_SYMBOLS=1 omits dSYMs.
+# MDM_MACOS_DIST and MDM_EXTENSION_OUT can direct the generated files to a separate folder.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-dist="$root/target/dist"
+dist="${MDM_MACOS_DIST:-$root/target/dist}"
+extensions="${MDM_EXTENSION_OUT:-$root/target/extension}"
 version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "$root/Cargo.toml" | head -1)"
 [ -n "$version" ] || { echo "no version in Cargo.toml" >&2; exit 1; }
 programs=(misterdownloadmanager misterdownloadmanager-nmhost misterdownloadmanager-cli misterdownloadmanager-mcp)
 # Rust's target and the processor's name in the release files (as macOS calls it), with ':'.
-targets=(aarch64-apple-darwin:arm64 x86_64-apple-darwin:x86_64)
+case "${MDM_MACOS_ARCH:-}" in
+  "") targets=(aarch64-apple-darwin:arm64 x86_64-apple-darwin:x86_64) ;;
+  arm64) targets=(aarch64-apple-darwin:arm64) ;;
+  x86_64) targets=(x86_64-apple-darwin:x86_64) ;;
+  *) printf 'unsupported macOS processor: %s\n' "$MDM_MACOS_ARCH" >&2; exit 1 ;;
+esac
+if [ -n "${MDM_MACOS_PROGRAM_DIR:-}" ] &&
+   { [ "${1:-}" != "--no-build" ] || [ "${#targets[@]}" != "1" ]; }; then
+  printf 'MDM_MACOS_PROGRAM_DIR requires --no-build and one processor\n' >&2
+  exit 1
+fi
 
 if [ "${1:-}" != "--no-build" ]; then
   for pair in "${targets[@]}"; do
@@ -54,6 +68,7 @@ dmgs=()
 for pair in "${targets[@]}"; do
   t="${pair%%:*}"
   arch="${pair##*:}"
+  programs_dir="${MDM_MACOS_PROGRAM_DIR:-$root/target/$t/release}"
   name="MisterDownloadManager-$version-macos-$arch-experimental"
   app="$stage/$arch/dmg/Mister Download Manager.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -61,20 +76,22 @@ for pair in "${targets[@]}"; do
   # Crash reports: the release's symbols for this processor (the -symbols zip, one per .dmg) from
   # the programs' debug info, which stays in the build's object files until dsymutil gathers it,
   # read with the program itself for its unwinding tables (symbols.py: the dSYM+program pair).
-  syms=()
-  for p in "${programs[@]}"; do
-    dsymutil "$root/target/$t/release/$p" -o "$stage/$arch/dsym/$p.dSYM"
-    syms+=("$stage/$arch/dsym/$p.dSYM+$root/target/$t/release/$p")
-  done
-  python3 "$root/tools/installer/symbols.py" "macos-$arch" "$version" "$dist" "${syms[@]}"
+  if [ "${MDM_MACOS_SKIP_SYMBOLS:-0}" != "1" ]; then
+    syms=()
+    for p in "${programs[@]}"; do
+      dsymutil "$programs_dir/$p" -o "$stage/$arch/dsym/$p.dSYM"
+      syms+=("$stage/$arch/dsym/$p.dSYM+$programs_dir/$p")
+    done
+    python3 "$root/tools/installer/symbols.py" "macos-$arch" "$version" "$dist" "${syms[@]}"
+  fi
   # Then the programs without their debug map and local symbols (the UUID that matches them to
   # the symbols stays).
   for p in "${programs[@]}"; do
-    cp "$root/target/$t/release/$p" "$app/Contents/MacOS/$p"
+    cp "$programs_dir/$p" "$app/Contents/MacOS/$p"
     strip -S -x "$app/Contents/MacOS/$p"
   done
-  cp -r "$root/target/extension/chromium" "$app/Contents/Resources/extension-chromium"
-  cp "$root/target/extension/mdm-firefox.xpi" "$root/LICENSE" "$root/ATTRIBUTION.md" "$app/Contents/Resources/"
+  cp -r "$extensions/chromium" "$app/Contents/Resources/extension-chromium"
+  cp "$extensions/mdm-firefox.xpi" "$root/LICENSE" "$root/ATTRIBUTION.md" "$app/Contents/Resources/"
   cp "$stage/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 
   cat > "$app/Contents/Info.plist" <<EOF
@@ -130,7 +147,7 @@ for pair in "${targets[@]}"; do
 EOF
   plutil -lint "$app/Contents/Info.plist"
   # The Safari extension (it carries its own copy of the helper, signed for its sandbox).
-  "$root/tools/safari/build-appex.sh" "$app" "$arch-apple-macos14.0" "$root/target/extension/safari" \
+  "$root/tools/safari/build-appex.sh" "$app" "$arch-apple-macos14.0" "$extensions/safari" \
     "$app/Contents/MacOS/misterdownloadmanager-nmhost" "$version" "$sign"
   # The helper programs, then the app, which signs its own program (not --deep: that would sign
   # the extension again, without the entitlements it was given). Signing the app's own program

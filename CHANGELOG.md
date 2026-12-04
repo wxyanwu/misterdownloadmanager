@@ -5,6 +5,14 @@ Each release's notes on GitHub come from its section here (`## [X.Y.Z]`, see
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-04
+
+### Changed
+
+- macOS uses the fork's signed release channel. Install this release once to switch from older copies.
+- Reworked the macOS interface, including Connection, Proxy / SOCKS, Torrent Settings, and Scheduler.
+- Completed the Simplified Chinese interface catalog.
+
 These changes come in version 0.6.0.
 
 ### Added

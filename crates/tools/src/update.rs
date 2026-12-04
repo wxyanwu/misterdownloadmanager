@@ -1,12 +1,14 @@
 //! Mister Download Manager updating itself: how this copy was installed, the release file that
 //! replaces it, and that file fetched and checked against the release's SHA256SUMS.txt, whose
-//! signature by MDM's release key ([`crate::signed_by_mdm`]) is checked first. Putting the file
+//! signature by this app's pinned release key is checked first. Putting the file
 //! in place is the app's (`crates/app/src/update.rs`): it has to close itself to do it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::{Error, signed_by_mdm, sum_for};
+#[cfg(not(target_os = "macos"))]
+use crate::signed_by_mdm;
+use crate::{Error, sum_for};
 
 /// How this copy of MDM was installed: what an update replaces, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,15 +249,35 @@ impl Progress {
     }
 }
 
-/// Fetch release file `name` from `assets` (name, download address) into `dir` with MDM's own
-/// engine (`net`), after checking the release's SHA256SUMS.txt is signed by MDM's key, and check
-/// the file against it. Returns the file.
+/// Fetch an application release with the key for this app's update channel.
 pub async fn fetch(
     assets: &[(String, String)],
     name: &str,
     dir: &Path,
     net: &mdm_engine::Options,
     progress: &Progress,
+) -> Result<PathBuf, Error> {
+    #[cfg(target_os = "macos")]
+    let verify = signed_by_fork;
+    #[cfg(not(target_os = "macos"))]
+    let verify = signed_by_mdm;
+    fetch_signed(assets, name, dir, net, progress, verify).await
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn signed_by_fork(sums: &[u8], sig: &[u8]) -> bool {
+    const KEY: &str = include_str!("../keys/mdm-fork-macos-release.asc");
+    crate::signed_by(KEY, sums, sig)
+}
+
+/// Check the signed checksum list before fetching the update, then verify the downloaded file.
+pub(crate) async fn fetch_signed(
+    assets: &[(String, String)],
+    name: &str,
+    dir: &Path,
+    net: &mdm_engine::Options,
+    progress: &Progress,
+    verify: fn(&[u8], &[u8]) -> bool,
 ) -> Result<PathBuf, Error> {
     let url = |file: &str| {
         assets
@@ -269,7 +291,7 @@ pub async fn fetch(
         &client,
         &url("SHA256SUMS.txt")?,
         &url("SHA256SUMS.txt.sig")?,
-        signed_by_mdm,
+        verify,
     )
     .await?;
     let expected =
@@ -474,6 +496,14 @@ Connection: close
         ]);
         let err = fetch(&assets(&base), zip, dir.path(), &net, &Progress::default()).await;
         assert!(matches!(err, Err(Error::BadSignature)), "{err:?}");
+    }
+
+    #[test]
+    fn mac_fork_rejects_a_valid_upstream_release_signature() {
+        let sums = include_bytes!("../tests/fixtures/mdm-SHA256SUMS.txt");
+        let sig = include_bytes!("../tests/fixtures/mdm-SHA256SUMS.txt.sig");
+        assert!(crate::signed_by_mdm(sums, sig));
+        assert!(!signed_by_fork(sums, sig));
     }
 
     #[test]

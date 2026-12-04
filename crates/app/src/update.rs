@@ -245,10 +245,22 @@ fn apply(install: Install, file: &Path, cancelled: &AtomicBool) -> Result<Next, 
             // its place.
             let old = bundle.with_extension("app.old");
             let _ = std::fs::remove_dir_all(&old);
-            std::fs::rename(&bundle, &old).map_err(|e| e.to_string())?;
-            std::fs::rename(&staged, &bundle).map_err(|e| e.to_string())?;
             if cancelled.load(Ordering::Acquire) {
                 return Err("cancelled".into());
+            }
+            std::fs::rename(&bundle, &old).map_err(|e| e.to_string())?;
+            if let Err(e) = std::fs::rename(&staged, &bundle) {
+                return match std::fs::rename(&old, &bundle) {
+                    Ok(()) => Err(e.to_string()),
+                    Err(restore) => {
+                        Err(format!("{e}; restoring the previous app failed: {restore}"))
+                    }
+                };
+            }
+            // Launch Services does not inherit a custom profile environment. Keep an explicit
+            // data directory (including an isolated QA profile) through the restart.
+            if std::env::var_os("MDM_DATA_DIR").is_some() {
+                return restart(&exe);
             }
             let mut cmd = Command::new("open");
             cmd.arg("-n").arg(&bundle).args(["--args", UPDATED]);

@@ -16,11 +16,19 @@ pub const REPO: &str = "https://github.com/anefzaoui/misterdownloadmanager";
 /// The creator's GitHub Sponsors page: Help → Support MDM, About's last line. The website, the
 /// extension's popup and the repository's Sponsor button (.github/FUNDING.yml) point there too.
 pub const SPONSORS: &str = "https://github.com/sponsors/anefzaoui";
-const LATEST: &str = "https://api.github.com/repos/anefzaoui/misterdownloadmanager/releases/latest";
-/// The repository on GitHub (`owner/name`): its release pages when GitHub's API refuses for its
-/// rate limit (#1337).
+// App releases use the fork on macOS. Help links and helper downloads are independent.
+#[cfg(target_os = "macos")]
+const REPO_PATH: &str = "wxyanwu/misterdownloadmanager";
+#[cfg(not(target_os = "macos"))]
 const REPO_PATH: &str = "anefzaoui/misterdownloadmanager";
+
+#[cfg(not(feature = "test-update"))]
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(feature = "test-update")]
+pub const VERSION: &str = match option_env!("MDM_TEST_UPDATE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// The version About shows: [`VERSION`], or on Android the package's own `versionName`, which a
 /// build ahead of the workspace's version names (`0.6.0-pre`, android/RELEASING.md).
@@ -249,9 +257,17 @@ async fn latest() -> Result<Found, String> {
     // MDM_DATA_DIR is for a separate list); MDM_UPDATE_WEB and MDM_UPDATE_RAW: other addresses
     // for GitHub's pages and files (tests of the way around the API's rate limit: the lab
     // server's fake GitHub, `/gh/web` and `/gh/raw`).
-    let var = |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.into());
+    let var = |name: &str, default: &str| {
+        if cfg!(all(target_os = "macos", not(feature = "test-update"))) {
+            return default.to_owned();
+        }
+        std::env::var(name).unwrap_or_else(|_| default.into())
+    };
     let sources = Sources {
-        feed: var("MDM_UPDATE_FEED", LATEST),
+        feed: var(
+            "MDM_UPDATE_FEED",
+            &format!("https://api.github.com/repos/{REPO_PATH}/releases/latest"),
+        ),
         web: var("MDM_UPDATE_WEB", mdm_tools::github::WEB),
         raw: var("MDM_UPDATE_RAW", mdm_tools::github::RAW),
     };
